@@ -337,7 +337,7 @@ $("#toggle-password").addEventListener("click", () => {
   $("#toggle-password").textContent = input.type === "password" ? "SHOW" : "HIDE";
 });
 $("#logout-button").addEventListener("click", async () => { try { await api("/api/logout",{method:"POST",body:{}}); } catch(_) {} showLogin(); });
-$(".nav-item").forEach(b => b.addEventListener("click", () => navigate(b.dataset.page)));
+$$(".nav-item").forEach(b => b.addEventListener("click", () => navigate(b.dataset.page)));
 window.addEventListener("hashchange", () => { const route = readRoute(); navigate(route.page, {updateUrl:false, filePath:route.filePath}); });
 window.addEventListener("popstate", () => { const route = readRoute(); navigate(route.page, {updateUrl:false, filePath:route.filePath}); });
 $$("[data-go]").forEach(b => b.addEventListener("click", () => navigate(b.dataset.go)));
