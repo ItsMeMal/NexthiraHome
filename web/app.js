@@ -197,6 +197,7 @@ async function loadFiles(path) {
   try {
     const d = await api("/api/files?path=" + encodeURIComponent(path || state.filePath || "/"));
     state.filePath = d.path;
+    if (state.page === "files") history.replaceState(null, "", "#/files?path=" + encodeURIComponent(d.path));
     $("#file-path-input").value = d.path;
 
     let current = "";
@@ -269,8 +270,23 @@ async function refreshAll() {
     renderNetwork(results[2]); renderServices(results[3].services || []); renderProcesses(results[4].processes || [], "#overview-processes");
   } catch(e) { $("#sidebar-led").classList.add("offline"); toast(e.message, true); }
 }
-async function navigate(page) {
-  if (!$("#page-" + page)) return;
+const ROUTABLE_PAGES = new Set(["overview","storage","files","services","processes","logs","terminal","users","settings"]);
+function readRoute() {
+  const raw = location.hash.replace(/^#\/?/, "");
+  const [pagePart, queryPart] = raw.split("?");
+  const page = ROUTABLE_PAGES.has(pagePart) ? pagePart : "overview";
+  const params = new URLSearchParams(queryPart || "");
+  return { page, filePath: page === "files" ? (params.get("path") || "/") : null };
+}
+async function navigate(page, options) {
+  options = options || {};
+  if (!ROUTABLE_PAGES.has(page) || !$("#page-" + page)) page = "overview";
+  if (options.updateUrl !== false) {
+    const route = page === "files"
+      ? "#/files?path=" + encodeURIComponent(state.filePath || "/")
+      : "#/" + page;
+    if (location.hash !== route) history.pushState(null, "", route);
+  }
   state.page = page;
   $$(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.page === page));
   $$(".page-view").forEach(v => v.classList.toggle("active", v.id === "page-" + page));
@@ -279,7 +295,7 @@ async function navigate(page) {
   $("#sidebar").classList.remove("open");
   try {
     if (page === "storage") await loadStorage();
-    if (page === "files") await loadFiles(state.filePath || "/");
+    if (page === "files") await loadFiles(options.filePath || state.filePath || "/");
     if (page === "services") await loadServices();
     if (page === "processes") await loadProcesses();
     if (page === "logs") await loadLogs();
@@ -321,7 +337,9 @@ $("#toggle-password").addEventListener("click", () => {
   $("#toggle-password").textContent = input.type === "password" ? "SHOW" : "HIDE";
 });
 $("#logout-button").addEventListener("click", async () => { try { await api("/api/logout",{method:"POST",body:{}}); } catch(_) {} showLogin(); });
-$$(".nav-item").forEach(b => b.addEventListener("click", () => navigate(b.dataset.page)));
+$(".nav-item").forEach(b => b.addEventListener("click", () => navigate(b.dataset.page)));
+window.addEventListener("hashchange", () => { const route = readRoute(); navigate(route.page, {updateUrl:false, filePath:route.filePath}); });
+window.addEventListener("popstate", () => { const route = readRoute(); navigate(route.page, {updateUrl:false, filePath:route.filePath}); });
 $$("[data-go]").forEach(b => b.addEventListener("click", () => navigate(b.dataset.go)));
 $("#refresh-button").addEventListener("click", () => state.page === "overview" ? refreshAll() : navigate(state.page));
 $("#mobile-menu").addEventListener("click", () => $("#sidebar").classList.add("open"));
@@ -369,7 +387,7 @@ $("#user-form").addEventListener("submit", async e => {
 });
 setInterval(() => { $("#clock").textContent = new Date().toLocaleTimeString([], {hour12:false}); }, 1000);
 setInterval(() => { if (state.page === "overview" && !$("#app-view").classList.contains("hidden")) refreshAll(); }, 5000);
-(async function init() { try { await api("/api/session"); showApp(); } catch(_) { showLogin(); } })();
+(async function init() { try { await api("/api/session"); showApp(); const route = readRoute(); await navigate(route.page, {updateUrl:false, filePath:route.filePath}); } catch(_) { showLogin(); } })();
 
 $("#file-refresh").addEventListener("click",()=>loadFiles(state.filePath).catch(e=>toast(e.message,true)));
 $("#file-go").addEventListener("click",()=>loadFiles($("#file-path-input").value).catch(e=>toast(e.message,true)));
