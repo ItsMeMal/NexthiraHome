@@ -192,15 +192,50 @@ function terminalSend(data) {
 }
 
 async function loadFiles(path) {
- const d=await api("/api/files?path="+encodeURIComponent(path||state.filePath||"/")); state.filePath=d.path; $("#file-path-input").value=d.path;
- let cur=""; const crumbs=['<button data-file-path="/">ROOT</button>'];
- d.path.split("/").filter(Boolean).forEach(p=>{cur+="/"+p;crumbs.push('<span>/</span><button data-file-path="'+esc(cur)+'">'+esc(p)+'</button>');});
- $("#file-breadcrumb").innerHTML=crumbs.join(""); $("[data-file-path]",$("#file-breadcrumb")).forEach(b=>b.addEventListener("click",()=>loadFiles(b.dataset.filePath).catch(e=>toast(e.message,true))));
- const rows=[]; if(d.parent!==null) rows.push('<div class="file-row"><div class="file-name"><b>↰</b><button data-file-open="'+esc(d.parent)+'">..</button></div><span>—</span><span>—</span><span></span></div>');
- for(const f of d.entries||[]){const dir=f.type==="directory"; rows.push('<div class="file-row"><div class="file-name"><b class="'+(dir?'folder':'')+'">'+(dir?'▰':f.type==='symlink'?'↗':'▤')+'</b>'+(dir?'<button data-file-open="'+esc(f.path)+'">'+esc(f.name)+'</button>':'<span>'+esc(f.name)+'</span>')+'</div><span>'+(dir?'—':bytes(f.size))+'</span><span>'+new Date(f.modified*1000).toLocaleString()+'</span><span class="file-actions"><button data-fact="download" data-name="'+esc(f.name)+'" '+(dir?'disabled':'')+'>↓</button><button data-fact="rename" data-name="'+esc(f.name)+'">Rename</button><button class="file-delete" data-fact="delete" data-name="'+esc(f.name)+'">Delete</button></span></div>');}
- $("#file-list").innerHTML=rows.join("")||'<div class="file-empty">This directory is empty.</div>';
- $("[data-file-open]",$("#file-list")).forEach(b=>b.addEventListener("click",()=>loadFiles(b.dataset.fileOpen).catch(e=>toast(e.message,true))));
- $("[data-fact]",$("#file-list")).forEach(b=>b.addEventListener("click",()=>fileAction(b.dataset.fact,b.dataset.name)));
+  const list = $("#file-list");
+  list.innerHTML = '<div class="loading-row">Loading directory…</div>';
+  try {
+    const d = await api("/api/files?path=" + encodeURIComponent(path || state.filePath || "/"));
+    state.filePath = d.path;
+    $("#file-path-input").value = d.path;
+
+    let current = "";
+    const crumbs = ['<button type="button" data-file-path="/">ROOT</button>'];
+    d.path.split("/").filter(Boolean).forEach(part => {
+      current += "/" + part;
+      crumbs.push('<span>/</span><button type="button" data-file-path="' + esc(current) + '">' + esc(part) + '</button>');
+    });
+    $("#file-breadcrumb").innerHTML = crumbs.join("");
+    $$("[data-file-path]", $("#file-breadcrumb")).forEach(button => {
+      button.addEventListener("click", () => loadFiles(button.dataset.filePath).catch(error => toast(error.message, true)));
+    });
+
+    const rows = [];
+    if (d.parent !== null) {
+      rows.push('<div class="file-row"><div class="file-name"><b>↰</b><button type="button" data-file-open="' + esc(d.parent) + '">..</button></div><span>—</span><span>—</span><span></span></div>');
+    }
+    for (const file of d.entries || []) {
+      const directory = file.type === "directory";
+      rows.push('<div class="file-row"><div class="file-name"><b class="' + (directory ? "folder" : "") + '">' +
+        (directory ? "▰" : file.type === "symlink" ? "↗" : "▤") + '</b>' +
+        (directory ? '<button type="button" data-file-open="' + esc(file.path) + '">' + esc(file.name) + '</button>' : '<span>' + esc(file.name) + '</span>') +
+        '</div><span>' + (directory ? "—" : bytes(file.size)) + '</span><span>' +
+        new Date(file.modified * 1000).toLocaleString() + '</span><span class="file-actions">' +
+        '<button type="button" data-fact="download" data-name="' + esc(file.name) + '" ' + (directory ? "disabled" : "") + '>↓</button>' +
+        '<button type="button" data-fact="rename" data-name="' + esc(file.name) + '">Rename</button>' +
+        '<button type="button" class="file-delete" data-fact="delete" data-name="' + esc(file.name) + '">Delete</button></span></div>');
+    }
+    list.innerHTML = rows.join("") || '<div class="file-empty">This directory is empty.</div>';
+    $$("[data-file-open]", list).forEach(button => {
+      button.addEventListener("click", () => loadFiles(button.dataset.fileOpen).catch(error => toast(error.message, true)));
+    });
+    $$("[data-fact]", list).forEach(button => {
+      button.addEventListener("click", () => fileAction(button.dataset.fact, button.dataset.name));
+    });
+  } catch (error) {
+    list.innerHTML = '<div class="file-empty file-error">' + esc(error.message || "Unable to load this directory.") + '</div>';
+    throw error;
+  }
 }
 async function fileAction(action,name){
  const path=state.filePath+(state.filePath==="/"?"":"/")+name;
