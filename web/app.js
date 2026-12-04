@@ -288,7 +288,56 @@ async function navigate(page, options) {
     if (location.hash !== route) history.pushState(null, "", route);
   }
   state.page = page;
-  $$$(".nav-item").forEach(b => b.addEventListener("click", () => navigate(b.dataset.page)));
+  $$(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.page === page));
+  $$(".page-view").forEach(v => v.classList.toggle("active", v.id === "page-" + page));
+  const names = {overview:"Overview",storage:"Storage",files:"File manager",services:"Services",processes:"Processes",logs:"System logs",terminal:"Terminal",users:"Users",settings:"System"};
+  $("#breadcrumb-current").textContent = names[page] || page;
+  $("#sidebar").classList.remove("open");
+  try {
+    if (page === "storage") await loadStorage();
+    if (page === "files") await loadFiles(options.filePath || state.filePath || "/");
+    if (page === "services") await loadServices();
+    if (page === "processes") await loadProcesses();
+    if (page === "logs") await loadLogs();
+    if (page === "users") await loadUsers();
+    if (page === "settings") { await loadSystem(); await pollUpdate(); }
+    if (page === "terminal") connectTerminal();
+  } catch(e) { toast(e.message, true); }
+}
+async function power(action) {
+  const verb = action === "reboot" ? "restart" : "shut down";
+  if (!confirm("Are you sure you want to " + verb + " the server?")) return;
+  try { await api("/api/system/power/" + action, {method:"POST",body:{}}); toast("Server " + verb + " requested.", true); }
+  catch(e) { toast(e.message, true); }
+}
+async function pollUpdate() {
+  try {
+    const d = await api("/api/system/update");
+    $("#update-output").textContent = (d.output || []).join("\n") || "No update task has been started.";
+    $("#run-update").disabled = d.running;
+    $("#run-update").textContent = d.running ? "Updating packages…" : "Check & install updates";
+    if (d.running && state.page === "settings") { clearTimeout(state.updateTimer); state.updateTimer = setTimeout(pollUpdate, 2500); }
+  } catch(e) { $("#update-output").textContent = e.message; }
+}
+async function startUpdate() {
+  if (!confirm("Run apt-get update and upgrade all installed packages? This can take a while.")) return;
+  $("#run-update").disabled = true;
+  try { await api("/api/system/update", {method:"POST",body:{}}); toast("Package update started."); await pollUpdate(); }
+  catch(e) { toast(e.message, true); $("#run-update").disabled = false; }
+}
+
+$("#login-form").addEventListener("submit", async e => {
+  e.preventDefault(); $("#login-error").textContent = ""; $(".login-submit").disabled = true;
+  try { await api("/api/login", {method:"POST",body:{password:$("#login-password").value}}); $("#login-password").value = ""; showApp(); }
+  catch(err) { $("#login-error").textContent = err.message; }
+  finally { $(".login-submit").disabled = false; }
+});
+$("#toggle-password").addEventListener("click", () => {
+  const input = $("#login-password"); input.type = input.type === "password" ? "text" : "password";
+  $("#toggle-password").textContent = input.type === "password" ? "SHOW" : "HIDE";
+});
+$("#logout-button").addEventListener("click", async () => { try { await api("/api/logout",{method:"POST",body:{}}); } catch(_) {} showLogin(); });
+$(".nav-item").forEach(b => b.addEventListener("click", () => navigate(b.dataset.page)));
 window.addEventListener("hashchange", () => { const route = readRoute(); navigate(route.page, {updateUrl:false, filePath:route.filePath}); });
 window.addEventListener("popstate", () => { const route = readRoute(); navigate(route.page, {updateUrl:false, filePath:route.filePath}); });
 $$("[data-go]").forEach(b => b.addEventListener("click", () => navigate(b.dataset.go)));
