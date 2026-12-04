@@ -385,6 +385,121 @@ async def unmount_storage(request: Request):
     return {"ok": True}
 
 
+def resolve_directory(raw_path: str) -> Path:
+    candidate = Path(raw_path or "/").expanduser()
+    if not candidate.is_absolute(): candidate = Path("/") / candidate
+    try: resolved = candidate.resolve(strict=True)
+    except FileNotFoundError: raise HTTPException(404, "Directory not found.")
+    except OSError as exc: raise HTTPException(400, str(exc))
+    if not resolved.is_dir(): raise HTTPException(400, "Path is not a directory.")
+    return resolved
+
+def safe_filename(name: str) -> str:
+    name = str(name or "").strip()
+    if not name or name in {".",".."} or "/" in name or "\\" in name or "\\x00" in name: raise HTTPException(400, "Invalid filename.")
+    if len(name.encode("utf-8")) > 240: raise HTTPException(400, "Filename is too long.")
+    return name
+
+def file_entry(item: os.DirEntry[str]) -> dict[str, Any]:
+    info = item.stat(follow_symlinks=False)
+    link = item.is_symlink()
+    return {"name":item.name,"path":item.path,"type":"symlink" if link else "directory" if item.is_dir(follow_symlinks=False) else "file","size":info.st_size,"modified":info.st_mtime,"hidden":item.name.startswith(".")}
+
+@app.get("/api/files")
+async def browse_files(request: Request, path: str = "/"):
+    require_auth(request)
+    directory = resolve_directory(path)
+    try: entries = [file_entry(x) for x in os.scandir(directory)]
+    except PermissionError: raise HTTPException(403, "Permission denied for this directory.")
+    except OSError as exc: raise HTTPException(400, str(exc))
+    entries.sort(key=lambda x:(x["type"]!="directory",x["name"].casefold()))
+    return {"path":str(directory),"parent":str(directory.parent) if directory != Path("/") else None,"entries":entries[:2000],"truncated":len(entries)>2000}
+
+@app.get("/api/files/download")
+async def download_file(request: Request, path: str):
+    require_auth(request)
+    try:
+        target=Path(path).expanduser().resolve(strict=True)
+        if not target.is_file(): raise HTTPException(400,"Path is not a regular file.")
+        return FileResponse(target,filename=target.name)
+    except FileNotFoundError: raise HTTPException(404,"File not found.")
+    except PermissionError: raise HTTPException(403,"Permission denied.")
+
+@app.get("/api/files/read")
+async def read_text_file(request: Request, path: str):
+    require_auth(request)
+    try:
+        target=Path(path).expanduser().resolve(strict=True)
+        if not target.is_file(): raise HTTPException(400,"Path is not a regular file.")
+        if target.stat().st_size>1_048_576: raise HTTPException(413,"Text preview is limited to 1 MB.")
+        return {"path":str(target),"content":target.read_text(encoding="utf-8")}
+    except UnicodeDecodeError: raise HTTPException(415,"This file is not valid UTF-8 text.")
+    except FileNotFoundError: raise HTTPException(404,"File not found.")
+    except PermissionError: raise HTTPException(403,"Permission denied.")
+
+@app.post("/api/files/write")
+async def write_text_file(request: Request):
+    require_auth(request); require_post_origin(request); body=json_body(await request.json())
+    try:
+        target=Path(str(body.get("path",""))).expanduser().resolve(strict=True); content=body.get("content")
+        if not target.is_file() or not isinstance(content,str): raise HTTPException(400,"Invalid text file or content.")
+        if len(content.encode("utf-8"))>1_048_576: raise HTTPException(413,"Text editing is limited to 1 MB.")
+        target.write_text(content,encoding="utf-8")
+    except FileNotFoundError: raise HTTPException(404,"File not found.")
+    except PermissionError: raise HTTPException(403,"Permission denied.")
+    return {"ok":True}
+
+@app.post("/api/files/upload")
+async def upload_file(request: Request, directory: str = "/", filename: str = ""):
+    require_auth(request); require_post_origin(request)
+    folder=resolve_directory(directory); name=safe_filename(filename); target=folder/name
+    if target.exists() or target.is_symlink(): raise HTTPException(409,"A file with that name already exists.")
+    data=await request.body()
+    if len(data)>100*1024*1024: raise HTTPException(413,"Upload limit is 100 MB per file.")
+    try:
+        with target.open("xb") as handle: handle.write(data)
+    except PermissionError: raise HTTPException(403,"Permission denied.")
+    except OSError as exc: raise HTTPException(400,str(exc))
+    return {"ok":True,"name":name,"size":len(data)}
+
+@app.post("/api/files/mkdir")
+async def create_directory(request: Request):
+    require_auth(request); require_post_origin(request); body=json_body(await request.json())
+    folder=resolve_directory(str(body.get("directory","/"))); name=safe_filename(body.get("name",""))
+    try: (folder/name).mkdir()
+    except FileExistsError: raise HTTPException(409,"An item with that name already exists.")
+    except PermissionError: raise HTTPException(403,"Permission denied.")
+    except OSError as exc: raise HTTPException(400,str(exc))
+    return {"ok":True}
+
+@app.post("/api/files/rename")
+async def rename_file(request: Request):
+    require_auth(request); require_post_origin(request); body=json_body(await request.json())
+    folder=resolve_directory(str(body.get("directory","/")))
+    old=safe_filename(body.get("name","")); new=safe_filename(body.get("new_name",""))
+    source,dest=folder/old,folder/new
+    if not source.exists() and not source.is_symlink(): raise HTTPException(404,"Item not found.")
+    if dest.exists() or dest.is_symlink(): raise HTTPException(409,"An item with that name already exists.")
+    try: source.rename(dest)
+    except PermissionError: raise HTTPException(403,"Permission denied.")
+    except OSError as exc: raise HTTPException(400,str(exc))
+    return {"ok":True}
+
+@app.post("/api/files/delete")
+async def delete_file(request: Request):
+    require_auth(request); require_post_origin(request); body=json_body(await request.json())
+    folder=resolve_directory(str(body.get("directory","/"))); name=safe_filename(body.get("name","")); target=folder/name
+    try:
+        target.lstat()
+        if target.is_symlink() or not target.is_dir(): target.unlink()
+        else: target.rmdir()
+    except FileNotFoundError: raise HTTPException(404,"Item not found.")
+    except PermissionError: raise HTTPException(403,"Permission denied.")
+    except OSError as exc:
+        if exc.errno in {39,66}: raise HTTPException(400,"Directory is not empty. Remove its contents first.")
+        raise HTTPException(400,str(exc))
+    return {"ok":True}
+
 @app.get("/api/network")
 async def network(request: Request):
     require_auth(request)
