@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1018">
+  <title>Nexthira Home · Server Console</title>
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+  <svg class="icon-bank" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-harddrive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 14h18M7 17h.01M11 17h.01"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 1v3m6-3v3M9 20v3m6-3v3M1 9h3m-3 6h3m16-6h3m-3 6h3M10 10h4v4h-4z"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-5-6-5m8 10h8"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m7-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm13 10v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.8 1l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.8-1l-1.7.7-1.4-2.4 1.4-1.1a8 8 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.8-1l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.8 1l1.7-.7 1.4 2.4-1.4 1.1a8 8 0 0 1-.1 1.9Z"/></symbol>
+    <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10m6.4-6.4a9 9 0 1 1-12.8 0"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.6 9A7 7 0 0 1 17 6l3 6M4 12l3 6a7 7 0 0 0 11.4-3"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></symbol>
+  </svg>
+
+  <section id="login-view" class="login-view">
+    <div class="login-art">
+      <div class="login-mark"><span class="mark-glyph">N</span><span>NEXTHIRA<span class="muted-brand"> / HOME</span></span></div>
+      <div class="login-message">
+        <div class="eyebrow"><span class="eyebrow-dot"></span> PRIVATE SERVER CONSOLE</div>
+        <h1>Your home.<br><em>Your infrastructure.</em></h1>
+        <p>A single command surface for the machines, services and storage that keep your homelab running.</p>
+      </div>
+      <div class="login-footer"><span>SELF-HOSTED CONTROL PLANE</span><span>01 — 08</span></div>
+    </div>
+    <div class="login-panel">
+      <form id="login-form" class="login-form">
+        <div class="login-small">WELCOME BACK</div>
+        <h2>Sign in to Nexthira</h2>
+        <p class="subtle">Authenticate to manage this server.</p>
+        <label for="login-password">Administrator password</label>
+        <div class="password-wrap">
+          <input id="login-password" type="password" autocomplete="current-password" placeholder="Enter your dashboard password" required>
+          <button type="button" class="eye-button" id="toggle-password" aria-label="Show password">SHOW</button>
+        </div>
+        <button class="button button-primary login-submit" type="submit"><span>Open console</span><svg class="icon"><use href="#i-arrow"/></svg></button>
+        <div class="login-error" id="login-error"></div>
+        <div class="login-footnote"><svg class="icon"><use href="#i-shield"/></svg><span>Protected session · HTTP-only authentication cookie</span></div>
+      </form>
+      <div class="login-corner">NH / 01</div>
+    </div>
+  </section>
+
+  <div id="app-view" class="app-shell hidden">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark">N<span>H</span></div>
+        <div class="brand-word">NEXTHIRA<span>HOME SYSTEMS</span></div>
+        <button class="sidebar-close" id="sidebar-close" aria-label="Close navigation">×</button>
+      </div>
+      <div class="nav-caption">WORKSPACE</div>
+      <nav class="nav-list">
+        <button class="nav-item active" data-page="overview"><svg class="icon"><use href="#i-grid"/></svg><span>Overview</span><kbd>01</kbd></button>
+        <button class="nav-item" data-page="storage"><svg class="icon"><use href="#i-harddrive"/></svg><span>Storage</span><kbd>02</kbd></button>
+        <button class="nav-item" data-page="services"><svg class="icon"><use href="#i-layers"/></svg><span>Services</span><kbd>03</kbd></button>
+        <button class="nav-item" data-page="processes"><svg class="icon"><use href="#i-cpu"/></svg><span>Processes</span><kbd>04</kbd></button>
+        <button class="nav-item" data-page="logs"><svg class="icon"><use href="#i-file"/></svg><span>System logs</span><kbd>05</kbd></button>
+        <button class="nav-item" data-page="terminal"><svg class="icon"><use href="#i-terminal"/></svg><span>Terminal</span><kbd>06</kbd></button>
+      </nav>
+      <div class="nav-caption nav-caption-spaced">ADMINISTRATION</div>
+      <nav class="nav-list">
+        <button class="nav-item" data-page="users"><svg class="icon"><use href="#i-users"/></svg><span>Users</span></button>
+        <button class="nav-item" data-page="settings"><svg class="icon"><use href="#i-settings"/></svg><span>System</span></button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="sidebar-node">
+          <span class="node-led" id="sidebar-led"></span>
+          <div><strong id="sidebar-host">Connecting…</strong><small>LOCAL NODE</small></div>
+          <span class="node-menu">···</span>
+        </div>
+        <div class="sidebar-profile">
+          <div class="profile-avatar">M</div>
+          <div class="profile-meta"><strong>Administrator</strong><small>Root access</small></div>
+          <button id="logout-button" class="icon-button" title="Sign out">↗</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-button mobile-menu" id="mobile-menu" aria-label="Open navigation"><svg class="icon"><use href="#i-menu"/></svg></button>
+          <div class="breadcrumb"><span>HOMELAB</span><b>/</b><strong id="breadcrumb-current">Overview</strong></div>
+        </div>
+        <div class="topbar-right">
+          <div class="connection-state"><span class="status-dot"></span><span>NODE ONLINE</span></div>
+          <span class="topbar-divider"></span>
+          <div class="clock" id="clock">--:--:--</div>
+          <button class="icon-button refresh-button" id="refresh-button" title="Refresh data"><svg class="icon"><use href="#i-refresh"/></svg></button>
+          <div class="power-wrap">
+            <button class="button button-quiet power-trigger" id="power-trigger"><svg class="icon"><use href="#i-power"/></svg><span>Power</span><span class="chevron">⌄</span></button>
+            <div class="power-menu hidden" id="power-menu">
+              <button data-power="reboot">Restart server</button>
+              <button data-power="shutdown" class="danger-text">Shut down</button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="content-area">
+        <section class="page-view active" id="page-overview">
+          <div class="page-heading">
+            <div><div class="eyebrow">SYSTEM / LIVE TELEMETRY</div><h1>Overview<span class="heading-period">.</span></h1><p class="subtle" id="overview-subtitle">Your homelab, at a glance.</p></div>
+            <div class="heading-aside"><span class="live-pulse"></span><span>LIVE MONITORING</span><small id="last-updated">Waiting for data</small></div>
+          </div>
+          <div class="metric-grid">
+            <article class="metric-card">
+              <div class="metric-top"><span>PROCESSOR LOAD</span><svg class="icon"><use href="#i-cpu"/></svg></div>
+              <div class="metric-value"><strong id="cpu-value">—</strong><span>%</span></div>
+              <div class="metric-foot"><span id="cpu-cores">— cores</span><span class="mini-track"><i id="cpu-bar"></i></span></div>
+              <svg class="sparkline" viewBox="0 0 180 32" preserveAspectRatio="none"><path id="cpu-spark" d="M0 25 L20 18 L40 21 L60 9 L80 14 L100 8 L120 16 L140 6 L160 11 L180 4"/></svg>
+            </article>
+            <article class="metric-card">
+              <div class="metric-top"><span>MEMORY USAGE</span><svg class="icon"><use href="#i-activity"/></svg></div>
+              <div class="metric-value"><strong id="memory-value">—</strong><span>%</span></div>
+              <div class="metric-foot"><span id="memory-detail">— / —</span><span class="mini-track"><i id="memory-bar"></i></span></div>
+              <svg class="sparkline spark-blue" viewBox="0 0 180 32" preserveAspectRatio="none"><path id="memory-spark" d="M0 24 L20 20 L40 22 L60 16 L80 14 L100 17 L120 9 L140 12 L160 5 L180 8"/></svg>
+            </article>
+            <article class="metric-card">
+              <div class="metric-top"><span>CPU TEMPERATURE</span><span class="metric-symbol">°C</span></div>
+              <div class="metric-value"><strong id="temperature-value">—</strong><span>°C</span></div>
+              <div class="metric-foot"><span id="temperature-state">Thermal sensor</span><span class="temp-indicator" id="temperature-indicator"></span></div>
+              <div class="metric-thermal"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+            </article>
+            <article class="metric-card">
+              <div class="metric-top"><span>ROOT FILESYSTEM</span><svg class="icon"><use href="#i-harddrive"/></svg></div>
+              <div class="metric-value"><strong id="disk-value">—</strong><span>%</span></div>
+              <div class="metric-foot"><span id="disk-detail">— available</span><span class="mini-track"><i id="disk-bar"></i></span></div>
+              <div class="metric-storage-label"><span>Mounted at /</span><b>ROOT</b></div>
+            </article>
+          </div>
+          <div class="overview-grid">
+            <section class="panel network-panel">
+              <div class="panel-heading"><div><div class="panel-kicker">CONNECTIVITY</div><h2>Network interfaces</h2></div><span class="panel-mark">01 / NET</span></div>
+              <div id="network-list" class="network-list"><div class="loading-row">Collecting interface data…</div></div>
+              <div class="traffic-strip"><div><span class="traffic-arrow down">↓</span><div><small>RECEIVED</small><strong id="rx-total">—</strong></div></div><div><span class="traffic-arrow up">↑</span><div><small>TRANSMITTED</small><strong id="tx-total">—</strong></div></div></div>
+            </section>
+            <section class="panel storage-panel">
+              <div class="panel-heading"><div><div class="panel-kicker">CAPACITY / DEVICES</div><h2>Storage overview</h2></div><button class="text-link" data-go="storage">Manage <span>↗</span></button></div>
+              <div id="overview-storage" class="overview-storage"><div class="loading-row">Scanning block devices…</div></div>
+            </section>
+            <section class="panel services-panel">
+              <div class="panel-heading"><div><div class="panel-kicker">DAEMONS / SYSTEMD</div><h2>Service status</h2></div><button class="text-link" data-go="services">All services <span>↗</span></button></div>
+              <div id="overview-services" class="service-shortlist"><div class="loading-row">Reading service state…</div></div>
+            </section>
+            <section class="panel uptime-panel">
+              <div class="panel-heading"><div><div class="panel-kicker">SYSTEM LIFECYCLE</div><h2>Host information</h2></div><span class="panel-mark">04 / SYS</span></div>
+              <div class="host-title"><div class="host-orbit"><span></span></div><div><strong id="host-name">—</strong><small id="host-platform">—</small></div></div>
+              <div class="host-facts"><div><small>UPTIME</small><strong id="uptime-value">—</strong></div><div><small>KERNEL</small><strong id="kernel-value">—</strong></div><div><small>ARCHITECTURE</small><strong id="architecture-value">—</strong></div><div><small>CPU CORES</small><strong id="core-count">—</strong></div></div>
+            </section>
+          </div>
+          <section class="panel table-panel compact-table">
+            <div class="panel-heading"><div><div class="panel-kicker">RESOURCE CONSUMPTION</div><h2>Top processes</h2></div><button class="text-link" data-go="processes">View processes <span>↗</span></button></div>
+            <div class="table-wrap"><table><thead><tr><th>PROCESS</th><th>PID</th><th>USER</th><th>MEMORY</th><th>STATE</th></tr></thead><tbody id="overview-processes"><tr><td colspan="5" class="loading-row">Reading process table…</td></tr></tbody></table></div>
+          </section>
+        </section>
+
+        <section class="page-view" id="page-storage">
+          <div class="page-heading"><div><div class="eyebrow">HARDWARE / FILESYSTEMS</div><h1>Storage<span class="heading-period">.</span></h1><p class="subtle">Physical disks, partitions and mounted filesystems.</p></div><div class="heading-aside"><span class="panel-mark">02 / STORAGE</span></div></div>
+          <div class="page-stats" id="storage-summary"></div>
+          <section class="panel"><div class="panel-heading"><div><div class="panel-kicker">BLOCK DEVICES</div><h2>Disks & partitions</h2></div><button class="button button-quiet button-small" id="storage-refresh">Rescan</button></div><div id="storage-device-list" class="device-list"><div class="loading-row">Loading disks…</div></div></section>
+        </section>
+
+        <section class="page-view" id="page-services">
+          <div class="page-heading"><div><div class="eyebrow">SYSTEMD / DAEMON CONTROL</div><h1>Services<span class="heading-period">.</span></h1><p class="subtle">Inspect, start, stop or restart host services.</p></div><div class="heading-aside"><span class="panel-mark" id="service-count">— SERVICES</span></div></div>
+          <section class="panel"><div class="panel-toolbar"><div class="search-wrap"><span>⌕</span><input id="service-search" placeholder="Filter services…"></div><button class="button button-quiet button-small" id="services-refresh">Refresh list</button></div><div id="service-list" class="service-list"><div class="loading-row">Loading services…</div></div></section>
+        </section>
+
+        <section class="page-view" id="page-processes">
+          <div class="page-heading"><div><div class="eyebrow">KERNEL / TASKS</div><h1>Processes<span class="heading-period">.</span></h1><p class="subtle">Current processes ranked by resident memory.</p></div><div class="heading-aside"><span class="panel-mark">04 / TASKS</span></div></div>
+          <section class="panel table-panel"><div class="panel-toolbar"><div class="search-wrap"><span>⌕</span><input id="process-search" placeholder="Find process or user…"></div><button class="button button-quiet button-small" id="process-refresh">Refresh</button></div><div class="table-wrap"><table><thead><tr><th>PROCESS</th><th>PID</th><th>USER</th><th>RESIDENT MEMORY</th><th>STATE</th></tr></thead><tbody id="process-list"><tr><td colspan="5" class="loading-row">Loading processes…</td></tr></tbody></table></div></section>
+        </section>
+
+        <section class="page-view" id="page-logs">
+          <div class="page-heading"><div><div class="eyebrow">JOURNALD / EVENT STREAM</div><h1>System logs<span class="heading-period">.</span></h1><p class="subtle">Recent host journal entries.</p></div><div class="heading-aside"><span class="panel-mark">05 / JOURNAL</span></div></div>
+          <section class="panel log-panel"><div class="panel-toolbar"><div class="panel-kicker">LATEST EVENTS · SYSTEM JOURNAL</div><div class="toolbar-actions"><select id="log-lines"><option value="80">80 lines</option><option value="160">160 lines</option><option value="300">300 lines</option></select><button class="button button-quiet button-small" id="logs-refresh">Reload logs</button></div></div><pre id="log-output" class="log-output">Loading journal…</pre></section>
+        </section>
+
+        <section class="page-view" id="page-terminal">
+          <div class="page-heading"><div><div class="eyebrow">INTERACTIVE / PTY SESSION</div><h1>Terminal<span class="heading-period">.</span></h1><p class="subtle">Authenticated shell session on the host.</p></div><div class="heading-aside"><span class="terminal-live"><i></i> SESSION READY</span></div></div>
+          <section class="terminal-panel">
+            <div class="terminal-top"><div class="terminal-window-dots"><i></i><i></i><i></i></div><div class="terminal-title">root@<span id="terminal-host">nexthira</span>:~</div><button class="terminal-clear" id="terminal-clear">CLEAR</button><button class="terminal-reconnect" id="terminal-reconnect">RECONNECT ↗</button></div>
+            <div class="terminal-output" id="terminal-output"><div class="terminal-welcome">NEXTHIRA HOME TERMINAL <span>— secure interactive session</span></div></div>
+            <form class="terminal-input-row" id="terminal-form"><span class="terminal-prompt">❯</span><input id="terminal-input" autocomplete="off" spellcheck="false" placeholder="Type a command…"><span class="terminal-shortcut">ENTER</span></form>
+            <div class="terminal-foot"><span id="terminal-status"><i></i> DISCONNECTED</span><span>PTY · UTF-8</span></div>
+          </section>
+          <div class="terminal-note">This terminal runs with root privileges. Commands can modify or delete anything on the host.</div>
+        </section>
+
+        <section class="page-view" id="page-users">
+          <div class="page-heading"><div><div class="eyebrow">ACCESS / LOCAL ACCOUNTS</div><h1>Users<span class="heading-period">.</span></h1><p class="subtle">Manage Linux accounts on this host.</p></div><button class="button button-primary" id="add-user-open">＋ Add user</button></div>
+          <section class="panel"><div class="panel-heading"><div><div class="panel-kicker">LOCAL IDENTITY DATABASE</div><h2>System accounts</h2></div><button class="button button-quiet button-small" id="users-refresh">Refresh</button></div><div id="user-list" class="user-list"><div class="loading-row">Reading accounts…</div></div></section>
+        </section>
+
+        <section class="page-view" id="page-settings">
+          <div class="page-heading"><div><div class="eyebrow">HOST / CONFIGURATION</div><h1>System<span class="heading-period">.</span></h1><p class="subtle">Host details, package maintenance and power controls.</p></div></div>
+          <div class="settings-grid">
+            <section class="panel"><div class="panel-heading"><div><div class="panel-kicker">OPERATING SYSTEM</div><h2>Host details</h2></div></div><div id="system-details" class="settings-list"><div class="loading-row">Loading host information…</div></div></section>
+            <section class="panel update-panel"><div class="panel-heading"><div><div class="panel-kicker">PACKAGE MANAGEMENT</div><h2>System updates</h2></div><span class="update-led"></span></div><p class="subtle">Refresh APT package indexes and upgrade installed packages.</p><button class="button button-primary" id="run-update">Check & install updates <svg class="icon"><use href="#i-arrow"/></svg></button><pre id="update-output" class="update-output">No update task has been started.</pre></section>
+            <section class="panel safety-panel"><div class="panel-heading"><div><div class="panel-kicker">POWER MANAGEMENT</div><h2>Power state</h2></div></div><p class="subtle">Restart or shut down this Armbian host. The dashboard will disconnect while the system powers down.</p><div class="power-actions"><button class="button button-quiet" data-power="reboot">Restart host</button><button class="button button-danger" data-power="shutdown">Shut down</button></div></section>
+            <section class="panel security-panel"><div class="panel-heading"><div><div class="panel-kicker">ACCESS BOUNDARY</div><h2>Security posture</h2></div><svg class="icon"><use href="#i-shield"/></svg></div><div class="security-row"><span class="security-icon">⌁</span><div><strong>Authenticated dashboard</strong><small>HTTP-only session cookie with 12-hour expiry.</small></div><b class="state-good">ACTIVE</b></div><div class="security-row"><span class="security-icon">↗</span><div><strong>Remote access</strong><small>Use Tailscale; do not expose this port publicly.</small></div><b class="state-neutral">PRIVATE</b></div><div class="security-warning">The terminal and host controls operate with root privileges. Keep access restricted to trusted devices.</div></section>
+          </div>
+        </section>
+      </div>
+      <footer class="app-footer"><span>NEXTHIRA HOME <b>·</b> HOST CONTROL PLANE</span><span>ARMBIAN / <span id="footer-kernel">—</span></span></footer>
+    </main>
+  </div>
+
+  <div class="modal-backdrop hidden" id="user-modal">
+    <form class="modal-card" id="user-form"><div class="modal-heading"><div><div class="eyebrow">LOCAL ACCOUNT</div><h2>Create user</h2></div><button type="button" class="modal-close" id="user-modal-close">×</button></div>
+      <label for="new-username">Username</label><input id="new-username" placeholder="e.g. operator" minlength="2" maxlength="32" required>
+      <label for="new-password">Temporary password</label><input id="new-password" type="password" minlength="12" required placeholder="At least 12 characters">
+      <label class="check-row"><input id="new-admin" type="checkbox"><span>Add to sudo group (administrator)</span></label>
+      <div class="modal-actions"><button type="button" class="button button-quiet" id="user-cancel">Cancel</button><button type="submit" class="button button-primary">Create account</button></div>
+    </form>
+  </div>
+  <div class="toast-region" id="toast-region" aria-live="polite"></div>
+  <script src="/assets/app.js"></script>
+</body>
+</html>
