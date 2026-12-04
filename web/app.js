@@ -1,6 +1,6 @@
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
-const state = { page: "overview", services: [], processes: [], storage: [], terminal: null, cpu: [], memory: [], updateTimer: null };
+const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, cpu: [], memory: [], updateTimer: null };
 
 function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
 function bytes(v) {
@@ -190,6 +190,26 @@ function connectTerminal() {
 function terminalSend(data) {
   if (state.terminal && state.terminal.readyState === WebSocket.OPEN) state.terminal.send(JSON.stringify({type:"input",data:data}));
 }
+
+async function loadFiles(path) {
+ const d=await api("/api/files?path="+encodeURIComponent(path||state.filePath||"/")); state.filePath=d.path; $("#file-path-input").value=d.path;
+ let cur=""; const crumbs=['<button data-file-path="/">ROOT</button>'];
+ d.path.split("/").filter(Boolean).forEach(p=>{cur+="/"+p;crumbs.push('<span>/</span><button data-file-path="'+esc(cur)+'">'+esc(p)+'</button>');});
+ $("#file-breadcrumb").innerHTML=crumbs.join(""); $("[data-file-path]",$("#file-breadcrumb")).forEach(b=>b.addEventListener("click",()=>loadFiles(b.dataset.filePath).catch(e=>toast(e.message,true))));
+ const rows=[]; if(d.parent!==null) rows.push('<div class="file-row"><div class="file-name"><b>↰</b><button data-file-open="'+esc(d.parent)+'">..</button></div><span>—</span><span>—</span><span></span></div>');
+ for(const f of d.entries||[]){const dir=f.type==="directory"; rows.push('<div class="file-row"><div class="file-name"><b class="'+(dir?'folder':'')+'">'+(dir?'▰':f.type==='symlink'?'↗':'▤')+'</b>'+(dir?'<button data-file-open="'+esc(f.path)+'">'+esc(f.name)+'</button>':'<span>'+esc(f.name)+'</span>')+'</div><span>'+(dir?'—':bytes(f.size))+'</span><span>'+new Date(f.modified*1000).toLocaleString()+'</span><span class="file-actions"><button data-fact="download" data-name="'+esc(f.name)+'" '+(dir?'disabled':'')+'>↓</button><button data-fact="rename" data-name="'+esc(f.name)+'">Rename</button><button class="file-delete" data-fact="delete" data-name="'+esc(f.name)+'">Delete</button></span></div>');}
+ $("#file-list").innerHTML=rows.join("")||'<div class="file-empty">This directory is empty.</div>';
+ $("[data-file-open]",$("#file-list")).forEach(b=>b.addEventListener("click",()=>loadFiles(b.dataset.fileOpen).catch(e=>toast(e.message,true))));
+ $("[data-fact]",$("#file-list")).forEach(b=>b.addEventListener("click",()=>fileAction(b.dataset.fact,b.dataset.name)));
+}
+async function fileAction(action,name){
+ const path=state.filePath+(state.filePath==="/"?"":"/")+name;
+ if(action==="download"){const r=await fetch("/api/files/download?path="+encodeURIComponent(path),{credentials:"same-origin"});if(!r.ok){toast("Download failed.",true);return;}const blob=await r.blob(),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();URL.revokeObjectURL(a.href);return;}
+ if(action==="delete"){if(!confirm('Delete "'+name+'"? Folders must be empty.'))return;try{await api("/api/files/delete",{method:"POST",body:{directory:state.filePath,name}});toast("Deleted.");await loadFiles(state.filePath);}catch(e){toast(e.message,true);}return;}
+ const next=prompt("New name:",name);if(!next||next===name)return;try{await api("/api/files/rename",{method:"POST",body:{directory:state.filePath,name,new_name:next}});toast("Renamed.");await loadFiles(state.filePath);}catch(e){toast(e.message,true);}
+}
+async function uploadFiles(list){for(const f of Array.from(list||[])){const u="/api/files/upload?directory="+encodeURIComponent(state.filePath)+"&filename="+encodeURIComponent(f.name);const r=await fetch(u,{method:"POST",credentials:"same-origin",headers:{"X-Requested-With":"NexthiraHome","Content-Type":"application/octet-stream"},body:f});let d={};try{d=await r.json();}catch(_){}if(!r.ok)throw new Error(d.detail||"Upload failed.");}toast("Upload complete.");await loadFiles(state.filePath);}
+
 async function loadStorage() {
   const d = await api("/api/storage"); renderStorage(d.devices || []); renderOverviewStorage(d.devices || []);
 }
@@ -219,11 +239,12 @@ async function navigate(page) {
   state.page = page;
   $$(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.page === page));
   $$(".page-view").forEach(v => v.classList.toggle("active", v.id === "page-" + page));
-  const names = {overview:"Overview",storage:"Storage",services:"Services",processes:"Processes",logs:"System logs",terminal:"Terminal",users:"Users",settings:"System"};
+  const names = {overview:"Overview",storage:"Storage",files:"File manager",services:"Services",processes:"Processes",logs:"System logs",terminal:"Terminal",users:"Users",settings:"System"};
   $("#breadcrumb-current").textContent = names[page] || page;
   $("#sidebar").classList.remove("open");
   try {
     if (page === "storage") await loadStorage();
+    if (page === "files") await loadFiles(state.filePath || "/");
     if (page === "services") await loadServices();
     if (page === "processes") await loadProcesses();
     if (page === "logs") await loadLogs();
@@ -314,3 +335,10 @@ $("#user-form").addEventListener("submit", async e => {
 setInterval(() => { $("#clock").textContent = new Date().toLocaleTimeString([], {hour12:false}); }, 1000);
 setInterval(() => { if (state.page === "overview" && !$("#app-view").classList.contains("hidden")) refreshAll(); }, 5000);
 (async function init() { try { await api("/api/session"); showApp(); } catch(_) { showLogin(); } })();
+
+$("#file-refresh").addEventListener("click",()=>loadFiles(state.filePath).catch(e=>toast(e.message,true)));
+$("#file-go").addEventListener("click",()=>loadFiles($("#file-path-input").value).catch(e=>toast(e.message,true)));
+$("#file-path-input").addEventListener("keydown",e=>{if(e.key==="Enter")$("#file-go").click();});
+$("#file-new-folder").addEventListener("click",async()=>{const name=prompt("Folder name:");if(!name)return;try{await api("/api/files/mkdir",{method:"POST",body:{directory:state.filePath,name}});toast("Folder created.");await loadFiles(state.filePath);}catch(e){toast(e.message,true);}});
+$("#file-upload").addEventListener("click",()=>$("#file-upload-input").click());
+$("#file-upload-input").addEventListener("change",async e=>{try{await uploadFiles(e.target.files);}catch(err){toast(err.message,true);}finally{e.target.value="";}});
