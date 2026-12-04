@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b1018">
   <title>Nexthira Home · Server Console</title>
-  <link rel="stylesheet" href="/assets/app.css?v=20261204-5">
+  <link rel="stylesheet" href="/assets/app.css?v=20261204-6">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css">
 </head>
 <body>
   <svg class="icon-bank" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -203,8 +204,7 @@
           <div class="page-heading"><div><div class="eyebrow">INTERACTIVE / PTY SESSION</div><h1>Terminal<span class="heading-period">.</span></h1><p class="subtle">Authenticated shell session on the host.</p></div><div class="heading-aside"><span class="terminal-live"><i></i> SESSION READY</span></div></div>
           <section class="terminal-panel">
             <div class="terminal-top"><div class="terminal-window-dots"><i></i><i></i><i></i></div><div class="terminal-title">root@<span id="terminal-host">nexthira</span>:~</div><button class="terminal-clear" id="terminal-clear">CLEAR</button><button class="terminal-reconnect" id="terminal-reconnect">RECONNECT ↗</button></div>
-            <div class="terminal-output" id="terminal-output"><div class="terminal-welcome">NEXTHIRA HOME TERMINAL <span>— secure interactive session</span></div></div>
-            <form class="terminal-input-row" id="terminal-form"><span class="terminal-prompt">❯</span><input id="terminal-input" autocomplete="off" spellcheck="false" placeholder="Type a command…"><span class="terminal-shortcut">ENTER</span></form>
+            <div class="terminal-output" id="terminal-output" aria-label="Interactive server terminal"></div>
             <div class="terminal-foot"><span id="terminal-status"><i></i> DISCONNECTED</span><span>PTY · UTF-8</span></div>
           </section>
           <div class="terminal-note">This terminal runs with root privileges. Commands can modify or delete anything on the host.</div>
@@ -246,6 +246,8 @@
     </form>
   </div>
   <div class="toast-region" id="toast-region" aria-live="polite"></div>
-  <script src="/assets/app.js?v=20261204-5"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js"></script>
+  <script src="/assets/app.js?v=20261204-6"></script>
 </body>
 </html>
