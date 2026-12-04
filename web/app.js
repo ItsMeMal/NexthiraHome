@@ -328,7 +328,7 @@ async function startUpdate() {
 
 $("#login-form").addEventListener("submit", async e => {
   e.preventDefault(); $("#login-error").textContent = ""; $(".login-submit").disabled = true;
-  try { await api("/api/login", {method:"POST",body:{password:$("#login-password").value}}); $("#login-password").value = ""; showApp(); }
+  try { await api("/api/login", {method:"POST",body:{password:$("#login-password").value}}); $("#login-password").value = ""; showApp(); const route = readRoute(); await navigate(route.page, {updateUrl:false, filePath:route.filePath}); }
   catch(err) { $("#login-error").textContent = err.message; }
   finally { $(".login-submit").disabled = false; }
 });
