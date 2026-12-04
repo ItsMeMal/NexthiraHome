@@ -197,13 +197,13 @@ function initTerminal() {
     lineHeight: 1.35,
     fontFamily: '"Cascadia Code", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
     theme: {
-      background: "#090f14", foreground: "#c8d4cc",
-      cursor: "#b9ef63", cursorAccent: "#090f14",
-      selectionBackground: "#536d5b88",
-      black: "#101820", red: "#df7776", green: "#b9ef63", yellow: "#e5c77c",
-      blue: "#80aeda", magenta: "#b899d1", cyan: "#80c8bf", white: "#d6e0da",
-      brightBlack: "#65776f", brightRed: "#f08c89", brightGreen: "#cdf58f", brightYellow: "#f0d99b",
-      brightBlue: "#9bc5ef", brightMagenta: "#c6a8e4", brightCyan: "#a1e8df", brightWhite: "#f4f7f4"
+      background: "#080d1e", foreground: "#d7def7",
+      cursor: "#b9a8ff", cursorAccent: "#080d1e",
+      selectionBackground: "#8976e888",
+      black: "#11162b", red: "#df8095", green: "#83e3bd", yellow: "#e9c47d",
+      blue: "#91b2ff", magenta: "#b9a8ff", cyan: "#83e7f3", white: "#dce4ff",
+      brightBlack: "#7783a9", brightRed: "#ff9aaa", brightGreen: "#a5f1d2", brightYellow: "#f4d99e",
+      brightBlue: "#b0c6ff", brightMagenta: "#d0c3ff", brightCyan: "#b3f5fa", brightWhite: "#f5f4ff"
     }
   });
   const fitAddon = new window.FitAddon.FitAddon();
