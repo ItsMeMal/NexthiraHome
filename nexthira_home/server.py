@@ -306,6 +306,26 @@ async def logout(request: Request):
     return response
 
 
+@app.post("/api/security/password")
+async def change_dashboard_password(request: Request):
+    require_auth(request)
+    require_post_origin(request)
+    body = json_body(await request.json())
+    current = str(body.get("current_password", ""))
+    new_password = str(body.get("new_password", ""))
+    if not verify_password(current):
+        raise HTTPException(400, "Current password is incorrect.")
+    if len(new_password) < 16:
+        raise HTTPException(400, "New dashboard password must contain at least 16 characters.")
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", new_password.encode(), salt, 310_000)
+    temporary = PASSWORD_FILE.with_suffix(".tmp")
+    temporary.write_text(salt.hex() + "$" + digest.hex() + "\n")
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, PASSWORD_FILE)
+    return {"ok": True}
+
+
 @app.get("/api/overview")
 async def overview(request: Request):
     require_auth(request)
@@ -546,6 +566,11 @@ async def system_info(request: Request):
 
 @app.websocket("/api/terminal")
 async def terminal(websocket: WebSocket):
+    origin = websocket.headers.get("origin")
+    host = websocket.headers.get("host")
+    if origin and origin.split("://", 1)[-1].split("/", 1)[0] != host:
+        await websocket.close(code=1008)
+        return
     if not valid_session(websocket.cookies.get(COOKIE)):
         await websocket.close(code=1008)
         return
