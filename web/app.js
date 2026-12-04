@@ -284,6 +284,17 @@ $("#logs-refresh").addEventListener("click", loadLogs);
 $("#log-lines").addEventListener("change", loadLogs);
 $("#users-refresh").addEventListener("click", loadUsers);
 $("#run-update").addEventListener("click", startUpdate);
+$("#password-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const current = $("#current-dashboard-password").value;
+  const next = $("#new-dashboard-password").value;
+  try {
+    await api("/api/security/password", {method:"POST",body:{current_password:current,new_password:next}});
+    $("#password-form").reset();
+    toast("Dashboard password updated.");
+  } catch(err) { toast(err.message, true); }
+});
+
 $("#terminal-reconnect").addEventListener("click", connectTerminal);
 $("#terminal-clear").addEventListener("click", () => { $("#terminal-output").textContent = ""; });
 $("#terminal-form").addEventListener("submit", e => { e.preventDefault(); const input = $("#terminal-input"); if (!input.value) return; terminalSend(input.value + "\n"); input.value = ""; });
