@@ -59,6 +59,7 @@ function drawSpark(id, values) {
 function renderOverview(d) {
   $("#sidebar-host").textContent = d.hostname;
   $("#host-name").textContent = d.hostname;
+  $("#terminal-host").textContent = d.hostname;
   $("#host-platform").textContent = d.platform + " · " + d.architecture;
   $("#cpu-value").textContent = Math.round(d.cpu.percent);
   $("#cpu-cores").textContent = d.cpu.cores + " logical cores";
