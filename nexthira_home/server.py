@@ -396,7 +396,7 @@ def resolve_directory(raw_path: str) -> Path:
 
 def safe_filename(name: str) -> str:
     name = str(name or "").strip()
-    if not name or name in {".",".."} or "/" in name or "\\" in name or "\\x00" in name: raise HTTPException(400, "Invalid filename.")
+    if not name or name in {".",".."} or "/" in name or chr(92) in name or chr(0) in name: raise HTTPException(400, "Invalid filename.")
     if len(name.encode("utf-8")) > 240: raise HTTPException(400, "Filename is too long.")
     return name
 
