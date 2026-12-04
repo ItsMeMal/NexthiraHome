@@ -691,6 +691,7 @@ async def terminal(websocket: WebSocket):
         return
     await websocket.accept()
     master, slave = pty.openpty()
+    fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
     try:
         shell = TERMINAL_SHELL if Path(TERMINAL_SHELL).exists() else "/bin/bash"
         env = os.environ.copy()
