@@ -197,6 +197,7 @@ async function loadFiles(path) {
   try {
     const d = await api("/api/files?path=" + encodeURIComponent(path || state.filePath || "/"));
     state.filePath = d.path;
+    if (state.page === "files") history.replaceState(null, "", "#/files?path=" + encodeURIComponent(d.path));
     $("#file-path-input").value = d.path;
 
     let current = "";
