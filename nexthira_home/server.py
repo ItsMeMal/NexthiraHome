@@ -1,0 +1,624 @@
+from __future__ import annotations
+
+import asyncio
+import grp
+import hashlib
+import hmac
+import json
+import os
+import pty
+import pwd
+import re
+import secrets
+import select
+import shutil
+import signal
+import socket
+import subprocess
+import time
+import fcntl
+import struct
+import termios
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import psutil
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+ROOT = Path(__file__).resolve().parent.parent
+WEB = ROOT / "web"
+CONFIG_DIR = Path(os.environ.get("NEXTHIRA_CONFIG_DIR", "/etc/nexthira-home"))
+PASSWORD_FILE = CONFIG_DIR / "password.hash"
+SECRET_FILE = CONFIG_DIR / "session.secret"
+COOKIE = "nh_session"
+SESSION_TTL = 12 * 60 * 60
+TERMINAL_SHELL = os.environ.get("NEXTHIRA_TERMINAL_SHELL", "/bin/zsh")
+if not Path(TERMINAL_SHELL).exists():
+    TERMINAL_SHELL = "/bin/bash"
+
+app = FastAPI(title="Nexthira Home", docs_url=None, redoc_url=None)
+app.mount("/assets", StaticFiles(directory=str(WEB)), name="assets")
+
+login_failures: dict[str, tuple[int, float]] = {}
+update_state: dict[str, Any] = {"running": False, "pid": None, "log": "/var/log/nexthira-home-update.log"}
+
+
+def command(args: list[str], timeout: int = 12) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(args, 124, "", "Command timed out")
+    except FileNotFoundError:
+        return subprocess.CompletedProcess(args, 127, "", f"Command not found: {args[0]}")
+
+
+def secret_value(path: Path, env_name: str) -> bytes:
+    env = os.environ.get(env_name)
+    if env:
+        return env.encode()
+    try:
+        return path.read_bytes().strip()
+    except OSError:
+        return b""
+
+
+def verify_password(candidate: str) -> bool:
+    try:
+        stored = PASSWORD_FILE.read_text().strip()
+        salt_hex, digest_hex = stored.split("$", 1)
+        salt = bytes.fromhex(salt_hex)
+        expected = bytes.fromhex(digest_hex)
+        actual = hashlib.pbkdf2_hmac("sha256", candidate.encode(), salt, 310_000)
+        return hmac.compare_digest(actual, expected)
+    except (OSError, ValueError):
+        return False
+
+
+def make_session() -> str:
+    secret = secret_value(SECRET_FILE, "NEXTHIRA_SESSION_SECRET")
+    if not secret:
+        raise HTTPException(503, "Dashboard credentials are not initialized. Run install.sh.")
+    payload = f"{int(time.time())}.{secrets.token_urlsafe(18)}"
+    signature = hmac.new(secret, payload.encode(), hashlib.sha256).hexdigest()
+    return f"{payload}.{signature}"
+
+
+def valid_session(value: str | None) -> bool:
+    if not value:
+        return False
+    try:
+        issued, nonce, signature = value.split(".", 2)
+        issued_at = int(issued)
+        if issued_at > int(time.time()) + 60 or int(time.time()) - issued_at > SESSION_TTL:
+            return False
+        payload = f"{issued}.{nonce}"
+        secret = secret_value(SECRET_FILE, "NEXTHIRA_SESSION_SECRET")
+        expected = hmac.new(secret, payload.encode(), hashlib.sha256).hexdigest()
+        return bool(secret) and hmac.compare_digest(signature, expected)
+    except (ValueError, TypeError):
+        return False
+
+
+def require_auth(request: Request) -> None:
+    if not valid_session(request.cookies.get(COOKIE)):
+        raise HTTPException(401, "Please sign in again.")
+
+
+def require_post_origin(request: Request) -> None:
+    if request.headers.get("x-requested-with") != "NexthiraHome":
+        raise HTTPException(403, "Missing request origin marker.")
+
+
+def json_body(data: Any) -> dict[str, Any]:
+    return data if isinstance(data, dict) else {}
+
+
+def get_temperature() -> float | None:
+    try:
+        for zone in Path("/sys/class/thermal").glob("thermal_zone*/temp"):
+            raw = zone.read_text().strip()
+            value = float(raw)
+            value = value / 1000 if value > 1000 else value
+            if 0 < value < 130:
+                return round(value, 1)
+    except (OSError, ValueError):
+        pass
+    try:
+        sensors = psutil.sensors_temperatures(fahrenheit=False)
+        for entries in sensors.values():
+            for entry in entries:
+                if entry.current is not None:
+                    return round(float(entry.current), 1)
+    except Exception:
+        pass
+    return None
+
+
+def get_lsblk() -> list[dict[str, Any]]:
+    result = command([
+        "lsblk", "--json", "--bytes",
+        "-o", "NAME,SIZE,TYPE,FSTYPE,LABEL,UUID,MOUNTPOINTS,MODEL,TRAN"
+    ])
+    if result.returncode != 0:
+        return []
+    try:
+        data = json.loads(result.stdout)
+        return data.get("blockdevices", [])
+    except json.JSONDecodeError:
+        return []
+
+
+def flatten_devices(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    output: list[dict[str, Any]] = []
+    for item in items:
+        output.append({
+            "name": item.get("name"),
+            "path": "/dev/" + str(item.get("name", "")),
+            "size": int(item.get("size") or 0),
+            "type": item.get("type"),
+            "filesystem": item.get("fstype"),
+            "label": item.get("label"),
+            "uuid": item.get("uuid"),
+            "mountpoints": item.get("mountpoints") or ([item["mountpoint"]] if item.get("mountpoint") else []),
+            "model": item.get("model"),
+            "transport": item.get("tran"),
+        })
+        output.extend(flatten_devices(item.get("children") or []))
+    return output
+
+
+def network_data() -> dict[str, Any]:
+    interfaces = []
+    counters = psutil.net_io_counters(pernic=True)
+    for name, addresses in psutil.net_if_addrs().items():
+        ips = []
+        for address in addresses:
+            if address.family == socket.AF_INET:
+                ips.append(address.address)
+        stats = psutil.net_if_stats().get(name)
+        traffic = counters.get(name)
+        interfaces.append({
+            "name": name,
+            "ipv4": ips,
+            "up": bool(stats.isup) if stats else False,
+            "speed_mbps": stats.speed if stats else 0,
+            "rx_bytes": traffic.bytes_recv if traffic else 0,
+            "tx_bytes": traffic.bytes_sent if traffic else 0,
+        })
+    return {"hostname": socket.gethostname(), "interfaces": interfaces}
+
+
+def overview_data() -> dict[str, Any]:
+    memory = psutil.virtual_memory()
+    swap = psutil.swap_memory()
+    disk = psutil.disk_usage("/")
+    boot_time = psutil.boot_time()
+    try:
+        load = list(os.getloadavg())
+    except (AttributeError, OSError):
+        load = [0, 0, 0]
+    cpu_freq = psutil.cpu_freq()
+    return {
+        "hostname": socket.gethostname(),
+        "platform": f"{psutil.LINUX and 'Linux'} {os.uname().release}",
+        "architecture": os.uname().machine,
+        "uptime_seconds": max(0, int(time.time() - boot_time)),
+        "boot_time": datetime.fromtimestamp(boot_time, timezone.utc).isoformat(),
+        "cpu": {
+            "percent": psutil.cpu_percent(interval=0.2),
+            "cores": psutil.cpu_count(logical=True) or 1,
+            "frequency_mhz": round(cpu_freq.current, 0) if cpu_freq else None,
+            "load": [round(float(x), 2) for x in load],
+        },
+        "memory": {
+            "total": memory.total, "used": memory.used, "available": memory.available,
+            "percent": memory.percent,
+        },
+        "swap": {"total": swap.total, "used": swap.used, "percent": swap.percent},
+        "root_disk": {
+            "total": disk.total, "used": disk.used, "free": disk.free, "percent": disk.percent,
+        },
+        "temperature": get_temperature(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def list_services() -> list[dict[str, str]]:
+    result = command(["systemctl", "list-units", "--type=service", "--all", "--no-legend", "--no-pager"])
+    rows: list[dict[str, str]] = []
+    for line in result.stdout.splitlines():
+        parts = line.split(None, 4)
+        if len(parts) < 4:
+            continue
+        rows.append({
+            "name": parts[0],
+            "load": parts[1],
+            "active": parts[2],
+            "sub": parts[3],
+            "description": parts[4] if len(parts) > 4 else "",
+        })
+    return rows
+
+
+def list_users() -> list[dict[str, Any]]:
+    users = []
+    for user in pwd.getpwall():
+        if user.pw_uid != 0 and (user.pw_uid < 1000 or user.pw_uid >= 60000):
+            continue
+        try:
+            groups = [g.gr_name for g in grp.getgrall() if user.pw_name in g.gr_mem]
+        except Exception:
+            groups = []
+        users.append({
+            "username": user.pw_name,
+            "uid": user.pw_uid,
+            "gid": user.pw_gid,
+            "home": user.pw_dir,
+            "shell": user.pw_shell,
+            "groups": groups,
+        })
+    return sorted(users, key=lambda item: (item["uid"] != 0, item["username"]))
+
+
+@app.get("/")
+async def index():
+    return FileResponse(WEB / "index.html")
+
+
+@app.get("/api/session")
+async def session(request: Request):
+    if not valid_session(request.cookies.get(COOKIE)):
+        raise HTTPException(401, "Not signed in")
+    return {"authenticated": True, "hostname": socket.gethostname()}
+
+
+@app.post("/api/login")
+async def login(request: Request):
+    ip = request.client.host if request.client else "unknown"
+    count, blocked_until = login_failures.get(ip, (0, 0))
+    if time.time() < blocked_until:
+        raise HTTPException(429, "Too many attempts. Try again in one minute.")
+    body = json_body(await request.json())
+    password = str(body.get("password", ""))
+    if not verify_password(password):
+        count += 1
+        login_failures[ip] = (count, time.time() + 60 if count >= 5 else 0)
+        raise HTTPException(401, "Incorrect password.")
+    login_failures.pop(ip, None)
+    response = JSONResponse({"ok": True})
+    response.set_cookie(
+        COOKIE, make_session(), httponly=True, samesite="strict",
+        secure=os.environ.get("NEXTHIRA_COOKIE_SECURE", "0") == "1",
+        max_age=SESSION_TTL, path="/",
+    )
+    return response
+
+
+@app.post("/api/logout")
+async def logout(request: Request):
+    require_auth(request)
+    require_post_origin(request)
+    response = JSONResponse({"ok": True})
+    response.delete_cookie(COOKIE, path="/")
+    return response
+
+
+@app.get("/api/overview")
+async def overview(request: Request):
+    require_auth(request)
+    return overview_data()
+
+
+@app.get("/api/storage")
+async def storage(request: Request):
+    require_auth(request)
+    devices = flatten_devices(get_lsblk())
+    partitions = []
+    for device in devices:
+        if device["type"] in ("part", "disk", "lvm"):
+            usage = None
+            mountpoint = next((p for p in device["mountpoints"] if p), None)
+            if mountpoint:
+                try:
+                    stat = psutil.disk_usage(mountpoint)
+                    usage = {"total": stat.total, "used": stat.used, "free": stat.free, "percent": stat.percent}
+                except OSError:
+                    pass
+            device["usage"] = usage
+            partitions.append(device)
+    return {"devices": partitions}
+
+
+@app.post("/api/storage/mount")
+async def mount_storage(request: Request):
+    require_auth(request)
+    require_post_origin(request)
+    body = json_body(await request.json())
+    uuid = str(body.get("uuid", ""))
+    if not re.fullmatch(r"[A-Fa-f0-9-]{8,64}", uuid):
+        raise HTTPException(400, "Invalid filesystem UUID.")
+    known = {d.get("uuid") for d in flatten_devices(get_lsblk())}
+    if uuid not in known:
+        raise HTTPException(404, "Filesystem UUID not found.")
+    target = Path("/mnt/nexthira") / uuid
+    target.mkdir(parents=True, exist_ok=True)
+    result = command(["mount", f"UUID={uuid}", str(target)])
+    if result.returncode:
+        raise HTTPException(400, result.stderr.strip() or "Mount failed.")
+    return {"ok": True, "mountpoint": str(target)}
+
+
+@app.post("/api/storage/unmount")
+async def unmount_storage(request: Request):
+    require_auth(request)
+    require_post_origin(request)
+    body = json_body(await request.json())
+    mountpoint = str(body.get("mountpoint", ""))
+    if not mountpoint.startswith("/mnt/nexthira/") or ".." in Path(mountpoint).parts:
+        raise HTTPException(400, "Mountpoint is not managed by Nexthira Home.")
+    result = command(["umount", mountpoint])
+    if result.returncode:
+        raise HTTPException(400, result.stderr.strip() or "Unmount failed.")
+    return {"ok": True}
+
+
+@app.get("/api/network")
+async def network(request: Request):
+    require_auth(request)
+    return network_data()
+
+
+@app.get("/api/services")
+async def services(request: Request):
+    require_auth(request)
+    return {"services": list_services()}
+
+
+@app.post("/api/services/{unit}/{action}")
+async def service_action(unit: str, action: str, request: Request):
+    require_auth(request)
+    require_post_origin(request)
+    if not re.fullmatch(r"[A-Za-z0-9_.@:-]+\.service", unit):
+        raise HTTPException(400, "Invalid service name.")
+    if action not in {"start", "stop", "restart"}:
+        raise HTTPException(400, "Unsupported service action.")
+    exists = command(["systemctl", "show", unit, "--property=LoadState", "--value"])
+    if exists.returncode or exists.stdout.strip() in {"", "not-found"}:
+        raise HTTPException(404, "Service not found.")
+    result = command(["systemctl", action, unit], timeout=35)
+    if result.returncode:
+        raise HTTPException(400, result.stderr.strip() or f"Could not {action} {unit}.")
+    return {"ok": True, "service": unit, "action": action}
+
+
+@app.get("/api/logs")
+async def logs(request: Request, lines: int = 120):
+    require_auth(request)
+    lines = max(20, min(lines, 300))
+    result = command(["journalctl", "-n", str(lines), "--no-pager", "-o", "short-iso"], timeout=15)
+    if result.returncode and not result.stdout:
+        raise HTTPException(500, result.stderr.strip() or "Could not read journal.")
+    return {"lines": result.stdout.splitlines()[-lines:]}
+
+
+@app.get("/api/processes")
+async def processes(request: Request):
+    require_auth(request)
+    rows = []
+    for process in psutil.process_iter(["pid", "name", "username", "memory_info", "status"]):
+        try:
+            info = process.info
+            rows.append({
+                "pid": info["pid"],
+                "name": info.get("name") or "",
+                "user": info.get("username") or "",
+                "memory": info["memory_info"].rss if info.get("memory_info") else 0,
+                "status": info.get("status") or "",
+            })
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+    rows.sort(key=lambda row: row["memory"], reverse=True)
+    return {"processes": rows[:30]}
+
+
+@app.get("/api/users")
+async def users(request: Request):
+    require_auth(request)
+    return {"users": list_users()}
+
+
+@app.post("/api/users")
+async def create_user(request: Request):
+    require_auth(request)
+    require_post_origin(request)
+    body = json_body(await request.json())
+    username = str(body.get("username", ""))
+    password = str(body.get("password", ""))
+    admin = bool(body.get("admin", False))
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{1,31}", username):
+        raise HTTPException(400, "Username must be 2–32 lowercase letters, digits, _ or -.")
+    if len(password) < 12:
+        raise HTTPException(400, "Use a password with at least 12 characters.")
+    if any(u["username"] == username for u in list_users()):
+        raise HTTPException(409, "Username already exists.")
+    result = command(["useradd", "--create-home", "--shell", "/bin/bash", username])
+    if result.returncode:
+        raise HTTPException(400, result.stderr.strip() or "Could not create user.")
+    set_pass = subprocess.run(["chpasswd"], input=f"{username}:{password}\n", capture_output=True, text=True)
+    if set_pass.returncode:
+        command(["userdel", "--remove", username])
+        raise HTTPException(400, set_pass.stderr.strip() or "Could not set password.")
+    if admin:
+        command(["usermod", "-aG", "sudo", username])
+    return {"ok": True, "username": username, "admin": admin}
+
+
+@app.post("/api/users/{username}/{action}")
+async def user_action(username: str, action: str, request: Request):
+    require_auth(request)
+    require_post_origin(request)
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{1,31}", username) or username == "root":
+        raise HTTPException(400, "Invalid or protected username.")
+    if action == "lock":
+        args = ["usermod", "--lock", username]
+    elif action == "unlock":
+        args = ["usermod", "--unlock", username]
+    elif action == "delete":
+        if username == "mallssz":
+            raise HTTPException(403, "The primary setup user is protected.")
+        args = ["userdel", "--remove", username]
+    else:
+        raise HTTPException(400, "Unsupported user action.")
+    result = command(args)
+    if result.returncode:
+        raise HTTPException(400, result.stderr.strip() or f"Could not {action} user.")
+    return {"ok": True}
+
+
+@app.get("/api/system/update")
+async def update_status(request: Request):
+    require_auth(request)
+    pid = update_state.get("pid")
+    running = False
+    if pid:
+        try:
+            os.kill(int(pid), 0)
+            running = True
+        except OSError:
+            running = False
+    log_path = Path(update_state["log"])
+    try:
+        output = log_path.read_text(errors="replace").splitlines()[-80:]
+    except OSError:
+        output = []
+    return {"running": running, "pid": pid, "output": output}
+
+
+@app.post("/api/system/update")
+async def start_update(request: Request):
+    require_auth(request)
+    require_post_origin(request)
+    status = await update_status(request)
+    if status["running"]:
+        raise HTTPException(409, "Package update is already running.")
+    log_path = Path(update_state["log"])
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    handle = log_path.open("w")
+    process = subprocess.Popen(
+        ["/bin/bash", "-lc", "export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get upgrade -y"],
+        stdout=handle, stderr=subprocess.STDOUT, start_new_session=True,
+    )
+    handle.close()
+    update_state["pid"] = process.pid
+    return {"ok": True, "pid": process.pid}
+
+
+@app.post("/api/system/power/{action}")
+async def power_action(action: str, request: Request):
+    require_auth(request)
+    require_post_origin(request)
+    if action not in {"reboot", "shutdown"}:
+        raise HTTPException(400, "Unsupported power action.")
+    command_args = ["systemctl", "reboot"] if action == "reboot" else ["systemctl", "poweroff"]
+    subprocess.Popen(["/bin/bash", "-lc", "sleep 2; " + " ".join(command_args)], start_new_session=True)
+    return {"ok": True, "action": action}
+
+
+@app.get("/api/system/info")
+async def system_info(request: Request):
+    require_auth(request)
+    try:
+        os_release = Path("/etc/os-release").read_text()
+    except OSError:
+        os_release = ""
+    return {
+        "os_release": os_release,
+        "kernel": os.uname().release,
+        "architecture": os.uname().machine,
+        "hostname": socket.gethostname(),
+        "python": os.sys.version.split()[0],
+        "package_manager": shutil.which("apt-get") or "unknown",
+    }
+
+
+@app.websocket("/api/terminal")
+async def terminal(websocket: WebSocket):
+    if not valid_session(websocket.cookies.get(COOKIE)):
+        await websocket.close(code=1008)
+        return
+    await websocket.accept()
+    master, slave = pty.openpty()
+    try:
+        shell = TERMINAL_SHELL if Path(TERMINAL_SHELL).exists() else "/bin/bash"
+        env = os.environ.copy()
+        env.update({"TERM": "xterm-256color", "COLORTERM": "truecolor"})
+        process = subprocess.Popen(
+            [shell, "-l"], stdin=slave, stdout=slave, stderr=slave,
+            cwd="/root", env=env, preexec_fn=os.setsid, close_fds=True,
+        )
+        os.close(slave)
+        while process.poll() is None:
+            readable, _, _ = select.select([master], [], [], 0)
+            if readable:
+                try:
+                    output = os.read(master, 8192)
+                    if output:
+                        await websocket.send_text(output.decode("utf-8", errors="replace"))
+                except OSError:
+                    break
+            try:
+                message = await asyncio.wait_for(websocket.receive_text(), timeout=0.025)
+                payload = json.loads(message)
+                if payload.get("type") == "input":
+                    data = str(payload.get("data", ""))[:4096]
+                    os.write(master, data.encode())
+                elif payload.get("type") == "resize":
+                    rows = max(10, min(int(payload.get("rows", 24)), 100))
+                    cols = max(40, min(int(payload.get("cols", 100)), 240))
+                    fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+                elif payload.get("type") == "interrupt":
+                    os.write(master, b"\x03")
+            except asyncio.TimeoutError:
+                continue
+            except WebSocketDisconnect:
+                break
+            except (json.JSONDecodeError, ValueError, OSError):
+                continue
+        try:
+            await websocket.send_text("\r\n[terminal session ended]\r\n")
+        except Exception:
+            pass
+        if process.poll() is None:
+            process.terminate()
+    except Exception:
+        try:
+            await websocket.close(code=1011)
+        except Exception:
+            pass
+    finally:
+        try:
+            os.close(master)
+        except OSError:
+            pass
+        try:
+            os.close(slave)
+        except OSError:
+            pass
+
+
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, exc: HTTPException):
+    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(
+        "nexthira_home.server:app",
+        host=os.environ.get("NEXTHIRA_HOST", "0.0.0.0"),
+        port=int(os.environ.get("NEXTHIRA_PORT", "8787")),
+        workers=1,
+    )
