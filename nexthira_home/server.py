@@ -580,8 +580,9 @@ async def terminal(websocket: WebSocket):
         shell = TERMINAL_SHELL if Path(TERMINAL_SHELL).exists() else "/bin/bash"
         env = os.environ.copy()
         env.update({"TERM": "xterm-256color", "COLORTERM": "truecolor"})
+        # Avoid login profiles: Armbian first-login hooks can relaunch account setup.
         process = subprocess.Popen(
-            [shell, "-l"], stdin=slave, stdout=slave, stderr=slave,
+            [shell, "-i"], stdin=slave, stdout=slave, stderr=slave,
             cwd="/root", env=env, preexec_fn=os.setsid, close_fds=True,
         )
         os.close(slave)
