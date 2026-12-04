@@ -1,6 +1,6 @@
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
-const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, cpu: [], memory: [], updateTimer: null };
+const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null };
 
 function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
 function bytes(v) {
@@ -167,28 +167,81 @@ function renderUsers(users) {
     catch(e) { toast(e.message, true); }
   }));
 }
-function stripAnsi(v) { return v.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "").replace(/\u001b\][^\u0007]*(?:\u0007|\u001b\\)/g, "").replace(/\r/g, ""); }
-function terminalWrite(v) {
-  const output = $("#terminal-output"); output.textContent += stripAnsi(v);
-  if (output.textContent.length > 180000) output.textContent = output.textContent.slice(-120000);
-  output.scrollTop = output.scrollHeight;
-}
 function terminalStatus(connected) {
   $("#terminal-status").innerHTML = "<i></i> " + (connected ? "CONNECTED" : "DISCONNECTED");
   $("#terminal-status").classList.toggle("connected", connected);
 }
+function terminalSend(data) {
+  if (state.terminal && state.terminal.readyState === WebSocket.OPEN) {
+    state.terminal.send(JSON.stringify({type:"input",data:data}));
+  }
+}
+function fitTerminal() {
+  if (!state.term || !state.fitAddon) return;
+  try { state.fitAddon.fit(); } catch (_) {}
+}
+function initTerminal() {
+  if (state.term) { requestAnimationFrame(fitTerminal); return true; }
+  const output = $("#terminal-output");
+  if (!window.Terminal || !window.FitAddon || !window.FitAddon.FitAddon) {
+    output.textContent = "Terminal renderer failed to load. Check access to the xterm.js CDN, then reload this page.";
+    terminalStatus(false);
+    return false;
+  }
+  const terminal = new window.Terminal({
+    cursorBlink: true,
+    convertEol: false,
+    scrollback: 5000,
+    fontSize: 12,
+    lineHeight: 1.35,
+    fontFamily: '"Cascadia Code", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+    theme: {
+      background: "#090f14", foreground: "#c8d4cc",
+      cursor: "#b9ef63", cursorAccent: "#090f14",
+      selectionBackground: "#536d5b88",
+      black: "#101820", red: "#df7776", green: "#b9ef63", yellow: "#e5c77c",
+      blue: "#80aeda", magenta: "#b899d1", cyan: "#80c8bf", white: "#d6e0da",
+      brightBlack: "#65776f", brightRed: "#f08c89", brightGreen: "#cdf58f", brightYellow: "#f0d99b",
+      brightBlue: "#9bc5ef", brightMagenta: "#c6a8e4", brightCyan: "#a1e8df", brightWhite: "#f4f7f4"
+    }
+  });
+  const fitAddon = new window.FitAddon.FitAddon();
+  terminal.loadAddon(fitAddon);
+  terminal.open(output);
+  state.term = terminal;
+  state.fitAddon = fitAddon;
+  terminal.onData(terminalSend);
+  terminal.onResize(({cols, rows}) => {
+    if (state.terminal && state.terminal.readyState === WebSocket.OPEN) {
+      state.terminal.send(JSON.stringify({type:"resize",cols:cols,rows:rows}));
+    }
+  });
+  if (window.ResizeObserver) {
+    state.terminalObserver = new ResizeObserver(() => requestAnimationFrame(fitTerminal));
+    state.terminalObserver.observe(output);
+  } else {
+    window.addEventListener("resize", fitTerminal);
+  }
+  requestAnimationFrame(() => { fitTerminal(); terminal.focus(); });
+  return true;
+}
 function connectTerminal() {
   if (state.terminal && (state.terminal.readyState === WebSocket.OPEN || state.terminal.readyState === WebSocket.CONNECTING)) return;
+  if (!initTerminal()) return;
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(protocol + "//" + location.host + "/api/terminal");
   state.terminal = ws;
-  ws.onopen = () => { terminalStatus(true); $("#terminal-input").focus(); };
-  ws.onmessage = e => terminalWrite(e.data);
+  ws.onopen = () => {
+    terminalStatus(true);
+    fitTerminal();
+    if (state.term) {
+      ws.send(JSON.stringify({type:"resize",cols:state.term.cols,rows:state.term.rows}));
+      state.term.focus();
+    }
+  };
+  ws.onmessage = e => { if (state.term) state.term.write(e.data); };
   ws.onclose = () => terminalStatus(false);
   ws.onerror = () => terminalStatus(false);
-}
-function terminalSend(data) {
-  if (state.terminal && state.terminal.readyState === WebSocket.OPEN) state.terminal.send(JSON.stringify({type:"input",data:data}));
 }
 
 async function loadFiles(path) {
@@ -370,11 +423,7 @@ $("#password-form").addEventListener("submit", async e => {
 });
 
 $("#terminal-reconnect").addEventListener("click", connectTerminal);
-$("#terminal-clear").addEventListener("click", () => { $("#terminal-output").textContent = ""; });
-$("#terminal-form").addEventListener("submit", e => { e.preventDefault(); const input = $("#terminal-input"); if (!input.value) return; terminalSend(input.value + "\n"); input.value = ""; });
-$("#terminal-input").addEventListener("keydown", e => {
-  if (e.ctrlKey && e.key.toLowerCase() === "c") { e.preventDefault(); if (state.terminal && state.terminal.readyState === WebSocket.OPEN) state.terminal.send(JSON.stringify({type:"interrupt"})); }
-});
+$("#terminal-clear").addEventListener("click", () => { if (state.term) state.term.clear(); });
 $("#add-user-open").addEventListener("click", () => $("#user-modal").classList.remove("hidden"));
 $("#user-modal-close").addEventListener("click", () => $("#user-modal").classList.add("hidden"));
 $("#user-cancel").addEventListener("click", () => $("#user-modal").classList.add("hidden"));
