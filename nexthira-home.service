@@ -1,0 +1,20 @@
+[Unit]
+Description=Nexthira Home Server Dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/opt/nexthira-home
+EnvironmentFile=-/etc/default/nexthira-home
+ExecStart=/opt/nexthira-home/.venv/bin/uvicorn nexthira_home.server:app --host 0.0.0.0 --port 8787 --workers 1
+Restart=on-failure
+RestartSec=3
+UMask=0077
+KillSignal=SIGINT
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target
