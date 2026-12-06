@@ -751,8 +751,14 @@ async def terminal(websocket: WebSocket):
             pass
 
 
-from .database_manager import build_database_router
+from .database_manager import DatabaseCommandError, build_database_router
 app.include_router(build_database_router(require_auth, require_post_origin, json_body))
+
+
+@app.exception_handler(DatabaseCommandError)
+async def database_command_error(request: Request, exc: DatabaseCommandError):
+    # Keep database driver/CLI failures visible to the dashboard as structured API errors.
+    return JSONResponse({"detail": str(exc)[:1600]}, status_code=400)
 
 
 @app.exception_handler(HTTPException)

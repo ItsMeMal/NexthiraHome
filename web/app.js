@@ -32,10 +32,14 @@ async function api(path, options) {
     options.body = JSON.stringify(options.body);
   }
   const response = await fetch(path, Object.assign({ credentials: "same-origin" }, options, { headers }));
+  const raw = await response.text();
   let data = {};
-  try { data = await response.json(); } catch (_) {}
+  try { data = raw ? JSON.parse(raw) : {}; } catch (_) {}
   if (response.status === 401 && path !== "/api/login") { showLogin(); throw new Error("Session expired. Sign in again."); }
-  if (!response.ok) throw new Error(data.detail || ("Request failed (" + response.status + ")"));
+  if (!response.ok) {
+    const detail = data.detail || data.message || raw.trim();
+    throw new Error(detail ? String(detail).slice(0, 1200) : ("Request failed (" + response.status + ")"));
+  }
   return data;
 }
 function showLogin() {
@@ -328,8 +332,10 @@ function fillDatabaseSelect(selector, rows, emptyLabel) {
 function syncDatabaseSelectors() {
   const data = state.databaseSnapshot;
   if (!data) return;
-  const engineOptions = (data.engines || []).filter(engine => engine.installed).map(engine => ({value:engine.id,label:engine.label}));
-  ["#db-engine-select","#db-user-engine","#db-remote-engine","#db-backup-engine"].forEach(selector => fillDatabaseSelect(selector, engineOptions, "Install a database engine first"));
+  const installedEngineOptions = (data.engines || []).filter(engine => engine.installed).map(engine => ({value:engine.id,label:engine.label}));
+  const readyEngineOptions = (data.engines || []).filter(engine => engine.ready).map(engine => ({value:engine.id,label:engine.label}));
+  ["#db-engine-select","#db-user-engine","#db-backup-engine"].forEach(selector => fillDatabaseSelect(selector, readyEngineOptions, "Start and verify a database engine first"));
+  fillDatabaseSelect("#db-remote-engine", installedEngineOptions, "Install a database engine first");
   const selectedUserEngine = $("#db-user-engine").value;
   const selectedBackupEngine = $("#db-backup-engine").value;
   const selectedCreateEngine = $("#db-engine-select").value;
@@ -338,6 +344,9 @@ function syncDatabaseSelectors() {
   fillDatabaseSelect("#db-user-database", selectedUserDbs, "Create a database first");
   fillDatabaseSelect("#db-backup-database", selectedBackupDbs, "No databases available");
   $("#db-new-name").disabled = !selectedCreateEngine;
+  $("#db-create-form").querySelector('button[type="submit"]').disabled = !selectedCreateEngine;
+  $("#db-user-form").querySelector('button[type="submit"]').disabled = !selectedUserEngine || !selectedUserDbs.length;
+  $("#db-backup-form").querySelector('button[type="submit"]').disabled = !selectedBackupEngine || !selectedBackupDbs.length;
   $("#db-user-host-row").classList.toggle("hidden", selectedUserEngine !== "mariadb");
   const remoteEngine = $("#db-remote-engine").value;
   const remote = data.remote && data.remote[remoteEngine] ? data.remote[remoteEngine] : {};
