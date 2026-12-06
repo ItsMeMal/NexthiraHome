@@ -419,6 +419,68 @@ PRIVILEGES: dict[str, dict[str, str]] = {
 }
 
 
+def postgres_privilege_sql(username: str, privilege: str) -> str:
+    """Build database-scoped grants for every user schema and current schema creator."""
+    if privilege not in PRIVILEGES:
+        raise HTTPException(400, "Unsupported privilege level.")
+    role_literal = postgres_literal(username)
+    table_privileges = PRIVILEGES[privilege]["postgres_tables"]
+    sequence_privileges = PRIVILEGES[privilege]["postgres_sequences"]
+    schema_create = (
+        f"EXECUTE format('GRANT CREATE ON SCHEMA %I TO %I', schema_row.nspname, {role_literal});"
+        if privilege == "admin" else ""
+    )
+    return f"""
+DO $nexthira_privileges$
+DECLARE
+    schema_row record;
+    owner_row record;
+BEGIN
+    FOR schema_row IN
+        SELECT nspname
+        FROM pg_namespace
+        WHERE nspname <> 'information_schema'
+          AND nspname !~ '^pg_'
+        ORDER BY nspname
+    LOOP
+        -- Replace existing object and schema grants for this account.
+        EXECUTE format('REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA %I FROM %I', schema_row.nspname, {role_literal});
+        EXECUTE format('REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA %I FROM %I', schema_row.nspname, {role_literal});
+        EXECUTE format('REVOKE ALL PRIVILEGES ON SCHEMA %I FROM %I', schema_row.nspname, {role_literal});
+        EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', schema_row.nspname, {role_literal});
+        {schema_create}
+        EXECUTE format('GRANT {table_privileges} ON ALL TABLES IN SCHEMA %I TO %I', schema_row.nspname, {role_literal});
+        EXECUTE format('GRANT {sequence_privileges} ON ALL SEQUENCES IN SCHEMA %I TO %I', schema_row.nspname, {role_literal});
+
+        -- Default privileges are per object-creating role, not global to a schema.
+        -- First remove stale grants for every current role, then add the selected
+        -- level for roles that can create objects in this schema.
+        FOR owner_row IN SELECT rolname FROM pg_roles LOOP
+            EXECUTE format(
+                'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I REVOKE ALL PRIVILEGES ON TABLES FROM %I',
+                owner_row.rolname, schema_row.nspname, {role_literal}
+            );
+            EXECUTE format(
+                'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I REVOKE ALL PRIVILEGES ON SEQUENCES FROM %I',
+                owner_row.rolname, schema_row.nspname, {role_literal}
+            );
+            IF has_schema_privilege(owner_row.rolname, schema_row.nspname, 'CREATE') THEN
+                EXECUTE format(
+                    'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I GRANT {table_privileges} ON TABLES TO %I',
+                    owner_row.rolname, schema_row.nspname, {role_literal}
+                );
+                EXECUTE format(
+                    'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I GRANT {sequence_privileges} ON SEQUENCES TO %I',
+                    owner_row.rolname, schema_row.nspname, {role_literal}
+                );
+            END IF;
+        END LOOP;
+    END LOOP;
+END
+$nexthira_privileges$;
+"""
+
+
 def apply_privileges(engine: str, username: str, host: str, database: str, privilege: str, replace_existing: bool = True) -> None:
     if privilege not in PRIVILEGES:
         raise HTTPException(400, "Unsupported privilege level.")
@@ -435,20 +497,11 @@ def apply_privileges(engine: str, username: str, host: str, database: str, privi
         statements.append("FLUSH PRIVILEGES;")
         mysql_query("\n".join(statements))
         return
-    role = postgres_identifier(username)
     db = postgres_identifier(database)
-    postgres_query(f"GRANT CONNECT ON DATABASE {db} TO {role};")
-    table_privileges = PRIVILEGES[privilege]["postgres_tables"]
-    sequence_privileges = PRIVILEGES[privilege]["postgres_sequences"]
     postgres_query(
-        f"REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM {role};\n"
-        f"REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM {role};\n"
-        f"REVOKE ALL ON SCHEMA public FROM {role};\n"
-        f"GRANT USAGE ON SCHEMA public TO {role};\n"
-        f"GRANT {table_privileges} ON ALL TABLES IN SCHEMA public TO {role};\n"
-        f"GRANT {sequence_privileges} ON ALL SEQUENCES IN SCHEMA public TO {role};\n"
-        f"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT {table_privileges} ON TABLES TO {role};\n"
-        f"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT {sequence_privileges} ON SEQUENCES TO {role};",
+        f"GRANT CONNECT ON DATABASE {db} TO {postgres_identifier(username)};\n"
+        f"REVOKE CREATE ON DATABASE {db} FROM {postgres_identifier(username)};\n"
+        + postgres_privilege_sql(username, privilege),
         database=database,
     )
 
