@@ -68,6 +68,8 @@ class BackupFeatureTests(unittest.TestCase):
             old_name = "postgresql__app_db__20260101T000000Z.dump"
             old_archive = database_backups / old_name
             old_archive.write_bytes(b"old")
+            other_archive = database_backups / "mariadb__other_db__20260101T000000Z.sql"
+            other_archive.write_bytes(b"keep")
             import os, time
             os.utime(old_archive, (time.time() - 40 * 86400, time.time() - 40 * 86400))
             keep_archive = database_backups / "keep-me.txt"
@@ -76,12 +78,13 @@ class BackupFeatureTests(unittest.TestCase):
                  patch.object(database_manager, "BACKUP_DIR", database_backups), \
                  patch.object(database_manager, "list_databases", return_value=["app_db"]):
                 schedule = backup_manager.add_schedule("", 12, 30, "database", "postgresql", "app_db")
-                removed = backup_manager.prune_database_backups(30)
+                removed = backup_manager.prune_database_backups(30, "postgresql", "app_db")
             self.assertEqual(schedule["type"], "database")
             self.assertEqual(schedule["database"], "app_db")
             self.assertEqual(removed, 1)
             self.assertFalse(old_archive.exists())
             self.assertTrue(keep_archive.exists())
+            self.assertTrue(other_archive.exists())
 
 
 class NetworkFeatureTests(unittest.TestCase):
