@@ -153,15 +153,43 @@ def prune_backups(retention_days: int) -> int:
     return removed
 
 
-def add_schedule(source: str, interval_hours: int, retention_days: int) -> dict[str, Any]:
-    path = validate_source(source)
+def prune_database_backups(retention_days: int) -> int:
+    from .database_manager import BACKUP_DIR as DATABASE_BACKUP_DIR
+    cutoff = datetime.now(timezone.utc).timestamp() - retention_days * 86400
+    pattern = re.compile(r"^(mariadb|postgresql)__[A-Za-z_][A-Za-z0-9_-]*__[0-9]{8}T[0-9]{6}Z\\.(sql|dump)$")
+    removed = 0
+    if DATABASE_BACKUP_DIR.is_dir():
+        for path in DATABASE_BACKUP_DIR.iterdir():
+            if pattern.fullmatch(path.name) and not path.is_symlink() and path.is_file() and path.stat().st_mtime < cutoff:
+                path.unlink()
+                removed += 1
+    return removed
+
+
+def add_schedule(source: str, interval_hours: int, retention_days: int, schedule_type: str = "files", engine: str | None = None, database: str | None = None) -> dict[str, Any]:
     if not 1 <= interval_hours <= 720:
         raise HTTPException(400, "Backup interval must be between 1 and 720 hours.")
     if not 1 <= retention_days <= 365:
         raise HTTPException(400, "Retention must be between 1 and 365 days.")
+    item: dict[str, Any] = {"id": uuid.uuid4().hex[:12], "type": schedule_type, "interval_hours": interval_hours, "retention_days": retention_days}
+    if schedule_type == "files":
+        path = validate_source(source)
+        item["source"] = str(path)
+    elif schedule_type == "database":
+        if engine not in {"mariadb", "postgresql"}:
+            raise HTTPException(400, "Unsupported database engine for scheduled backup.")
+        from .database_manager import list_databases, validate_identifier
+        database_name = validate_identifier(database)
+        if database_name not in list_databases(engine):
+            raise HTTPException(404, "Database not found or its engine is not ready.")
+        item["engine"] = engine
+        item["database"] = database_name
+        item["source"] = f"{engine}:{database_name}"
+    else:
+        raise HTTPException(400, "Unsupported backup schedule type.")
     state = load_state()
     now = datetime.now(timezone.utc).timestamp()
-    item = {"id": uuid.uuid4().hex[:12], "source": str(path), "interval_hours": interval_hours, "retention_days": retention_days, "created": now, "next_run": now + interval_hours * 3600, "last_run": None, "last_error": None}
+    item.update({"created": now, "next_run": now + interval_hours * 3600, "last_run": None, "last_error": None})
     state.setdefault("schedules", []).append(item)
     save_state(state)
     return item
@@ -177,8 +205,14 @@ async def scheduler_loop() -> None:
                 if float(item.get("next_run") or 0) > now:
                     continue
                 try:
-                    await asyncio.to_thread(create_system_backup, str(item["source"]))
-                    await asyncio.to_thread(prune_backups, int(item.get("retention_days", 30)))
+                    retention = int(item.get("retention_days", 30))
+                    if item.get("type", "files") == "database":
+                        from .database_manager import create_backup
+                        await asyncio.to_thread(create_backup, str(item["engine"]), str(item["database"]))
+                        await asyncio.to_thread(prune_database_backups, retention)
+                    else:
+                        await asyncio.to_thread(create_system_backup, str(item["source"]))
+                        await asyncio.to_thread(prune_backups, retention)
                     item["last_error"] = None
                 except Exception as exc:
                     item["last_error"] = str(exc)[:500]
@@ -249,7 +283,11 @@ def build_backup_router(require_auth: Callable[[Request], None], require_post_or
             retention = int(body.get("retention_days", 30))
         except (TypeError, ValueError):
             raise HTTPException(400, "Backup interval and retention must be whole numbers.")
-        return {"ok": True, "schedule": add_schedule(str(body.get("source", "")), interval, retention)}
+        schedule_type = str(body.get("type", "files"))
+        return {"ok": True, "schedule": add_schedule(
+            str(body.get("source", "")), interval, retention, schedule_type,
+            str(body.get("engine", "")) or None, str(body.get("database", "")) or None
+        )}
 
     @router.delete("/system/schedules/{schedule_id}")
     async def backups_schedule_delete(schedule_id: str, request: Request):
