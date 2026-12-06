@@ -67,6 +67,8 @@
       <nav class="nav-list">
         <button class="nav-item active" data-page="overview"><svg class="icon"><use href="#i-grid"/></svg><span>Overview</span><kbd>01</kbd></button>
         <button class="nav-item" data-page="storage"><svg class="icon"><use href="#i-harddrive"/></svg><span>Storage</span><kbd>02</kbd></button>
+        <button class="nav-item" data-page="network"><svg class="icon"><use href="#i-activity"/></svg><span>Network</span></button>
+        <button class="nav-item" data-page="monitoring"><svg class="icon"><use href="#i-chart"/></svg><span>Monitoring</span></button>
         <button class="nav-item" data-page="files"><svg class="icon"><use href="#i-file"/></svg><span>File manager</span><kbd>03</kbd></button>
         <button class="nav-item" data-page="services"><svg class="icon"><use href="#i-layers"/></svg><span>Services</span><kbd>03</kbd></button>
         <button class="nav-item" data-page="processes"><svg class="icon"><use href="#i-cpu"/></svg><span>Processes</span><kbd>04</kbd></button>
@@ -76,6 +78,7 @@
       <div class="nav-caption nav-caption-spaced">ADMINISTRATION</div>
       <nav class="nav-list">
         <button class="nav-item" data-page="databases"><svg class="icon"><use href="#i-database"/></svg><span>Databases</span></button>
+        <button class="nav-item" data-page="backups"><svg class="icon"><use href="#i-archive"/></svg><span>Backup Center</span></button>
         <button class="nav-item" data-page="users"><svg class="icon"><use href="#i-users"/></svg><span>Users</span></button>
         <button class="nav-item" data-page="settings"><svg class="icon"><use href="#i-settings"/></svg><span>System</span></button>
       </nav>
@@ -175,9 +178,32 @@
         <section class="page-view" id="page-storage">
           <div class="page-heading"><div><div class="eyebrow">HARDWARE / FILESYSTEMS</div><h1>Storage<span class="heading-period">.</span></h1><p class="subtle">Physical disks, partitions and mounted filesystems.</p></div><div class="heading-aside"><span class="panel-mark">02 / STORAGE</span></div></div>
           <div class="page-stats" id="storage-summary"></div>
+          <section class="panel"><div class="panel-heading"><div><div class="panel-kicker">DRIVE HEALTH / SMART</div><h2>Disk diagnostics</h2></div><span class="panel-mark">SMARTMONTOOLS</span></div><div class="database-list" id="storage-smart-results"><div class="database-empty">Select a physical disk and run SMART diagnostics from its device card.</div></div></section>
           <section class="panel"><div class="panel-heading"><div><div class="panel-kicker">BLOCK DEVICES</div><h2>Disks & partitions</h2></div><button class="button button-quiet button-small" id="storage-refresh">Rescan</button></div><div id="storage-device-list" class="device-list"><div class="loading-row">Loading disks…</div></div></section>
         </section>
 
+
+        <section class="page-view" id="page-network">
+          <div class="page-heading"><div><div class="eyebrow">CONNECTIVITY / DIAGNOSTICS</div><h1>Network<span class="heading-period">.</span></h1><p class="subtle">Inspect routes, DNS resolvers, reachability and name resolution.</p></div><button class="button button-quiet" id="network-refresh">Refresh diagnostics</button></div>
+          <div class="settings-grid">
+            <section class="panel"><div class="panel-heading"><div><div class="panel-kicker">ROUTING / RESOLVERS</div><h2>Network path</h2></div></div><div id="network-route-details" class="settings-list"><div class="loading-row">Reading route table…</div></div></section>
+            <section class="panel"><div class="panel-heading"><div><div class="panel-kicker">ACTIVE INTERFACES</div><h2>Link counters</h2></div></div><div id="network-interface-details" class="settings-list"><div class="loading-row">Reading interfaces…</div></div></section>
+          </div>
+          <div class="settings-grid">
+            <section class="panel"><div class="panel-heading"><div><div class="panel-kicker">ICMP / REACHABILITY</div><h2>Ping test</h2></div></div><form class="database-form" id="network-ping-form"><label>Host or IP address<input id="network-ping-host" value="1.1.1.1" maxlength="253" required></label><button class="button button-primary" type="submit">Run ping</button><pre class="update-output" id="network-ping-result">No test has been run.</pre></form></section>
+            <section class="panel"><div class="panel-heading"><div><div class="panel-kicker">DNS / RESOLUTION</div><h2>DNS lookup</h2></div></div><form class="database-form" id="network-dns-form"><label>Hostname<input id="network-dns-host" placeholder="example.com" maxlength="253" required></label><button class="button button-primary" type="submit">Resolve hostname</button><pre class="update-output" id="network-dns-result">No lookup has been run.</pre></form></section>
+          </div>
+        </section>
+
+        <section class="page-view" id="page-monitoring">
+          <div class="page-heading"><div><div class="eyebrow">OBSERVABILITY / HISTORY & ALERTS</div><h1>Monitoring<span class="heading-period">.</span></h1><p class="subtle">Persistent host metrics sampled every 30 seconds.</p></div><div class="toolbar-actions"><select id="monitor-hours"><option value="1">Last hour</option><option value="6">Last 6 hours</option><option value="24" selected>Last 24 hours</option><option value="168">Last 7 days</option></select><button class="button button-quiet" id="monitor-refresh">Refresh</button></div></div>
+          <div class="page-stats" id="monitor-stat-grid"></div>
+          <section class="panel"><div class="panel-heading"><div><div class="panel-kicker">TIME SERIES / HOST</div><h2>Resource history</h2></div><span class="panel-mark">30 SEC SAMPLE</span></div><div class="monitor-chart-wrap"><svg id="monitor-chart" viewBox="0 0 900 220" role="img" aria-label="CPU, memory and root filesystem history"><text x="20" y="35">Collecting metric history…</text></svg><div class="monitor-legend"><span>CPU</span><span>Memory</span><span>Root disk</span></div></div></section>
+          <div class="settings-grid">
+            <section class="panel"><div class="panel-heading"><div><div class="panel-kicker">THRESHOLDS / ALERT POLICY</div><h2>Alert thresholds</h2></div></div><form class="database-form" id="monitor-threshold-form"><div class="database-form-grid"><label>CPU (%)<input id="threshold-cpu" type="number" min="1" max="100" step="1"></label><label>Memory (%)<input id="threshold-memory" type="number" min="1" max="100" step="1"></label><label>Root disk (%)<input id="threshold-disk" type="number" min="1" max="100" step="1"></label><label>Temperature (°C)<input id="threshold-temperature" type="number" min="30" max="110" step="1"></label></div><button class="button button-primary" type="submit">Save thresholds</button><p class="database-help">An alert is created when a metric crosses its configured threshold and resolved when it returns below it.</p></form></section>
+            <section class="panel"><div class="panel-heading"><div><div class="panel-kicker">EVENTS / ACTIVE & RECENT</div><h2>Alert history</h2></div><span class="panel-mark" id="monitor-alert-count">— ALERTS</span></div><div id="monitor-alert-list" class="database-list"><div class="loading-row">Loading alerts…</div></div></section>
+          </div>
+        </section>
         <section class="page-view" id="page-files">
           <div class="page-heading"><div><div class="eyebrow">HOST / FILESYSTEM BROWSER</div><h1>File manager<span class="heading-period">.</span></h1><p class="subtle">Browse and manage files across mounted host storage.</p></div></div>
           <section class="panel file-manager-panel">
@@ -248,6 +274,15 @@
           </section>
         </section>
 
+
+        <section class="page-view" id="page-backups">
+          <div class="page-heading"><div><div class="eyebrow">RECOVERY / FILESYSTEM ARCHIVES</div><h1>Backup Center<span class="heading-period">.</span></h1><p class="subtle">Create system file backups, schedule recurring jobs, and restore into a selected directory.</p></div><button class="button button-quiet" id="backup-refresh">Refresh backups</button></div>
+          <section class="panel database-panel"><div class="panel-heading"><div><div class="panel-kicker">ON-DEMAND / SOURCE PATH</div><h2>Create system backup</h2></div><span class="panel-mark">TAR · GZIP</span></div><form class="database-form" id="system-backup-form"><label>Absolute source path<input id="system-backup-source" placeholder="/etc or /home" required></label><button class="button button-primary" type="submit">Create backup now</button><p class="database-help">The filesystem root and virtual system paths (/proc, /sys, /dev) are excluded. Symbolic links and special files are not archived.</p></form><div id="system-backup-list" class="database-list"><div class="loading-row">Loading system backups…</div></div></section>
+          <div class="settings-grid">
+            <section class="panel"><div class="panel-heading"><div><div class="panel-kicker">AUTOMATION / SCHEDULE</div><h2>Scheduled backups</h2></div></div><form class="database-form" id="backup-schedule-form"><label>Source path<input id="backup-schedule-source" placeholder="/etc" required></label><div class="database-form-grid"><label>Interval (hours)<input id="backup-schedule-interval" type="number" min="1" max="720" value="24" required></label><label>Retention (days)<input id="backup-schedule-retention" type="number" min="1" max="365" value="30" required></label></div><button class="button button-primary" type="submit">Add schedule</button></form><div id="backup-schedule-list" class="database-list"><div class="loading-row">No schedules configured.</div></div></section>
+            <section class="panel"><div class="panel-heading"><div><div class="panel-kicker">RESTORE / SAFE EXTRACTION</div><h2>Restore system backup</h2></div></div><form class="database-form" id="system-restore-form"><label>Backup archive<select id="system-restore-file" required></select></label><label>Existing destination directory<input id="system-restore-destination" value="/root/restore" required></label><label>Confirm archive filename<input id="system-restore-confirmation" placeholder="Type the exact archive filename" required></label><button class="button button-danger" type="submit">Restore without overwriting</button><p class="database-help">Restore rejects links, special files, path traversal, and existing target files. It does not overwrite existing content.</p></form></section>
+          </div>
+        </section>
         <section class="page-view" id="page-users">
           <div class="page-heading"><div><div class="eyebrow">ACCESS / LOCAL ACCOUNTS</div><h1>Users<span class="heading-period">.</span></h1><p class="subtle">Manage Linux accounts on this host.</p></div><button class="button button-primary" id="add-user-open">＋ Add user</button></div>
           <section class="panel"><div class="panel-heading"><div><div class="panel-kicker">LOCAL IDENTITY DATABASE</div><h2>System accounts</h2></div><button class="button button-quiet button-small" id="users-refresh">Refresh</button></div><div id="user-list" class="user-list"><div class="loading-row">Reading accounts…</div></div></section>
@@ -257,6 +292,7 @@
           <div class="page-heading"><div><div class="eyebrow">HOST / CONFIGURATION</div><h1>System<span class="heading-period">.</span></h1><p class="subtle">Host details, package maintenance and power controls.</p></div></div>
           <div class="settings-grid">
             <section class="panel"><div class="panel-heading"><div><div class="panel-kicker">OPERATING SYSTEM</div><h2>Host details</h2></div></div><div id="system-details" class="settings-list"><div class="loading-row">Loading host information…</div></div></section>
+            <section class="panel update-panel"><div class="panel-heading"><div><div class="panel-kicker">NEXTHIRA HOME / RELEASE TRACKING</div><h2>Application updates</h2></div><span class="update-led" id="app-update-led"></span></div><p class="subtle" id="app-update-summary">Check GitHub main for a newer NexthiraHome build.</p><div id="app-update-details" class="settings-list"></div><div class="toolbar-actions"><button class="button button-primary" id="app-update-check">Check for updates</button></div><pre id="app-update-command" class="update-output">Update command will appear here.</pre></section>
             <section class="panel update-panel"><div class="panel-heading"><div><div class="panel-kicker">PACKAGE MANAGEMENT</div><h2>System updates</h2></div><span class="update-led"></span></div><p class="subtle">Refresh APT package indexes and upgrade installed packages.</p><button class="button button-primary" id="run-update">Check & install updates <svg class="icon"><use href="#i-arrow"/></svg></button><pre id="update-output" class="update-output">No update task has been started.</pre></section>
             <section class="panel safety-panel"><div class="panel-heading"><div><div class="panel-kicker">POWER MANAGEMENT</div><h2>Power state</h2></div></div><p class="subtle">Restart or shut down this Armbian host. The dashboard will disconnect while the system powers down.</p><div class="power-actions"><button class="button button-quiet" data-power="reboot">Restart host</button><button class="button button-danger" data-power="shutdown">Shut down</button></div></section>
             <section class="panel security-panel"><div class="panel-heading"><div><div class="panel-kicker">ACCESS BOUNDARY</div><h2>Security posture</h2></div><svg class="icon"><use href="#i-shield"/></svg></div><div class="security-row"><span class="security-icon">⌁</span><div><strong>Authenticated dashboard</strong><small>HTTP-only session cookie with 12-hour expiry.</small></div><b class="state-good">ACTIVE</b></div><div class="security-row"><span class="security-icon">↗</span><div><strong>Remote access</strong><small>Use Tailscale; do not expose this port publicly.</small></div><b class="state-neutral">PRIVATE</b></div><div class="security-warning">The terminal and host controls operate with root privileges. Keep access restricted to trusted devices.</div>
@@ -286,6 +322,6 @@
   <div class="toast-region" id="toast-region" aria-live="polite"></div>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js"></script>
-  <script src="/assets/app.js?v=20261206-db2"></script>
+  <script src="/assets/app.js?v=20261206-features1"></script>
 </body>
 </html>
