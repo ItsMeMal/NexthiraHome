@@ -517,8 +517,39 @@ async function runNetworkTest(kind) {
   finally { button.disabled = false; }
 }
 
+function syncBackupScheduleDbOptions() {
+  const snapshot = state.backupDatabaseSnapshot || {databases:[]};
+  const engine = $("#backup-schedule-engine").value;
+  const rows = (snapshot.databases || []).filter(item => item.engine === engine);
+  const select = $("#backup-schedule-database");
+  const previous = select.value;
+  select.innerHTML = rows.map(item => '<option value="' + esc(item.name) + '">' + esc(item.name) + '</option>').join("") || '<option value="">No databases available</option>';
+  if (rows.some(item => item.name === previous)) select.value = previous;
+  select.disabled = !rows.length;
+}
+function syncBackupScheduleType() {
+  const type = $("#backup-schedule-type").value;
+  const fileMode = type === "files";
+  $("#backup-schedule-file-field").classList.toggle("hidden", !fileMode);
+  $("#backup-schedule-database-fields").classList.toggle("hidden", fileMode);
+  $("#backup-schedule-source").required = fileMode;
+  $("#backup-schedule-engine").required = !fileMode;
+  $("#backup-schedule-database").required = !fileMode;
+  const valid = fileMode || Boolean($("#backup-schedule-engine").value && $("#backup-schedule-database").value);
+  $("#backup-schedule-form").querySelector('button[type="submit"]').disabled = !valid;
+}
 async function loadSystemBackups() {
   const data = await api("/api/backups/system");
+  let dbData = {engines:[],databases:[]};
+  try { dbData = await api("/api/databases"); } catch(_) {}
+  state.backupDatabaseSnapshot = dbData;
+  const engineSelect = $("#backup-schedule-engine");
+  const previousEngine = engineSelect.value;
+  const readyEngines = (dbData.engines || []).filter(item => item.ready);
+  engineSelect.innerHTML = readyEngines.map(item => '<option value="' + esc(item.id) + '">' + esc(item.label) + '</option>').join("") || '<option value="">No ready database engine</option>';
+  if (readyEngines.some(item => item.id === previousEngine)) engineSelect.value = previousEngine;
+  syncBackupScheduleDbOptions();
+  syncBackupScheduleType();
   const backups = data.backups || [];
   $("#system-backup-list").innerHTML = backups.map(item =>
     '<div class="database-row"><div class="database-row-icon">▣</div><div class="database-row-main"><strong>' + esc(item.filename) + '</strong><small>' + esc(item.created) + ' · ' + bytes(item.size) + '</small></div><div class="database-row-actions"><button class="button button-quiet button-small" data-system-backup-download="' + esc(item.filename) + '">Download</button></div></div>'
@@ -527,9 +558,10 @@ async function loadSystemBackups() {
   $("#system-restore-file").disabled = !backups.length;
   $("#system-restore-form").querySelector('button[type="submit"]').disabled = !backups.length;
   const schedules = data.schedules || [];
-  $("#backup-schedule-list").innerHTML = schedules.map(item =>
-    '<div class="database-row"><div class="database-row-main"><strong>' + esc(item.source) + '</strong><small>Every ' + esc(item.interval_hours) + 'h · keep ' + esc(item.retention_days) + 'd · next ' + new Date(item.next_run * 1000).toLocaleString() + (item.last_error ? ' · ERROR: ' + esc(item.last_error) : "") + '</small></div><div class="database-row-actions"><button class="button button-danger button-small" data-backup-schedule-delete="' + esc(item.id) + '">Remove</button></div></div>'
-  ).join("") || '<div class="database-empty">No scheduled backups configured.</div>';
+  $("#backup-schedule-list").innerHTML = schedules.map(item => {
+    const target = item.type === "database" ? "Database · " + item.engine + " / " + item.database : "Files · " + item.source;
+    return '<div class="database-row"><div class="database-row-main"><strong>' + esc(target) + '</strong><small>Every ' + esc(item.interval_hours) + 'h · keep ' + esc(item.retention_days) + 'd · next ' + new Date(item.next_run * 1000).toLocaleString() + (item.last_error ? ' · ERROR: ' + esc(item.last_error) : "") + '</small></div><div class="database-row-actions"><button class="button button-danger button-small" data-backup-schedule-delete="' + esc(item.id) + '">Remove</button></div></div>';
+  }).join("") || '<div class="database-empty">No scheduled backups configured.</div>';
 }
 async function downloadSystemBackup(filename) {
   const response = await fetch("/api/backups/system/download/" + encodeURIComponent(filename), {credentials:"same-origin"});
@@ -855,11 +887,24 @@ $("#system-backup-form").addEventListener("submit", async event => {
 });
 $("#backup-schedule-form").addEventListener("submit", async event => {
   event.preventDefault();
+  const type = $("#backup-schedule-type").value;
+  const payload = {
+    type:type,
+    source:$("#backup-schedule-source").value.trim(),
+    engine:$("#backup-schedule-engine").value,
+    database:$("#backup-schedule-database").value,
+    interval_hours:Number($("#backup-schedule-interval").value),
+    retention_days:Number($("#backup-schedule-retention").value)
+  };
   try {
-    await api("/api/backups/system/schedules",{method:"POST",body:{source:$("#backup-schedule-source").value.trim(),interval_hours:Number($("#backup-schedule-interval").value),retention_days:Number($("#backup-schedule-retention").value)}});
-    toast("Backup schedule added."); await loadSystemBackups();
+    await api("/api/backups/system/schedules",{method:"POST",body:payload});
+    toast(type === "database" ? "Database backup schedule added." : "File backup schedule added.");
+    await loadSystemBackups();
   } catch(error) { toast(error.message,true); }
 });
+$("#backup-schedule-type").addEventListener("change", syncBackupScheduleType);
+$("#backup-schedule-engine").addEventListener("change", () => { syncBackupScheduleDbOptions(); syncBackupScheduleType(); });
+$("#backup-schedule-database").addEventListener("change", syncBackupScheduleType);
 $("#system-restore-form").addEventListener("submit", async event => {
   event.preventDefault();
   const filename=$("#system-restore-file").value, confirmation=$("#system-restore-confirmation").value.trim(), destination=$("#system-restore-destination").value.trim();
