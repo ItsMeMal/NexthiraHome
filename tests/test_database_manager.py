@@ -17,8 +17,47 @@ from nexthira_home.database_manager import (
     validate_port,
     protect_system_user,
     create_database,
+    apply_privileges,
+    postgres_privilege_sql,
 )
 
+
+
+class DatabasePrivilegeTests(unittest.TestCase):
+    def test_postgresql_privileges_cover_all_user_schemas(self):
+        sql = postgres_privilege_sql("app_user", "read-only")
+        self.assertIn("FROM pg_namespace", sql)
+        self.assertIn("nspname <> 'information_schema'", sql)
+        self.assertIn("nspname !~ '^pg_'", sql)
+        self.assertIn("REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA", sql)
+        self.assertIn("GRANT SELECT ON ALL TABLES IN SCHEMA", sql)
+        self.assertIn("GRANT USAGE ON SCHEMA", sql)
+        self.assertNotIn("GRANT CREATE ON SCHEMA", sql)
+
+    def test_postgresql_admin_can_create_objects_in_each_user_schema(self):
+        sql = postgres_privilege_sql("app_user", "admin")
+        self.assertIn("GRANT CREATE ON SCHEMA %I TO %I", sql)
+        self.assertIn("GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA", sql)
+        self.assertIn("GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA", sql)
+
+    def test_postgresql_default_privileges_are_replaced_per_creator_role(self):
+        sql = postgres_privilege_sql("app_user", "read-write")
+        self.assertIn("ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I REVOKE ALL PRIVILEGES ON TABLES", sql)
+        self.assertIn("ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I REVOKE ALL PRIVILEGES ON SEQUENCES", sql)
+        self.assertIn("has_schema_privilege(owner_row.rolname, schema_row.nspname, 'CREATE')", sql)
+        self.assertIn("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I", sql)
+        self.assertIn("GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO %I", sql)
+
+    def test_apply_postgresql_privileges_runs_in_selected_database(self):
+        with patch("nexthira_home.database_manager.list_databases", return_value=["app_db"]), \\
+             patch("nexthira_home.database_manager.postgres_query") as query:
+            apply_privileges("postgresql", "app_user", "—", "app_db", "admin")
+        query.assert_called_once()
+        self.assertEqual(query.call_args.kwargs["database"], "app_db")
+        sql = query.call_args.args[0]
+        self.assertIn('GRANT CONNECT ON DATABASE "app_db"', sql)
+        self.assertIn('REVOKE CREATE ON DATABASE "app_db"', sql)
+        self.assertIn("GRANT CREATE ON SCHEMA", sql)
 
 class DatabaseInputValidationTests(unittest.TestCase):
     def test_supported_engines(self):
