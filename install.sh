@@ -21,7 +21,7 @@ fi
 echo "[1/6] Installing system dependencies..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y python3 python3-venv python3-pip python3-dev build-essential util-linux iproute2 procps systemd
+apt-get install -y python3 python3-venv python3-pip python3-dev build-essential util-linux iproute2 procps systemd smartmontools
 
 echo "[2/6] Installing application files..."
 install -d -m 0755 "$APP_DIR"
@@ -66,6 +66,16 @@ if [[ ! -s "$CONFIG_DIR/session.secret" ]]; then
 fi
 chown -R root:root "$CONFIG_DIR"
 chmod 0700 "$CONFIG_DIR"
+
+echo "[4.5/6] Recording installed application build..."
+BUILD_DIR="/var/lib/nexthira-home"
+install -d -o root -g root -m 0750 "$BUILD_DIR"
+BUILD_SHA="unknown"
+if command -v git >/dev/null 2>&1 && git -C "$SOURCE_DIR" rev-parse --verify HEAD >/dev/null 2>&1; then
+  BUILD_SHA="$(git -C "$SOURCE_DIR" rev-parse HEAD)"
+fi
+printf '{"commit":"%s","installed_at":"%s"}\n' "$BUILD_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$BUILD_DIR/build.json"
+chmod 0640 "$BUILD_DIR/build.json"
 
 echo "[5/6] Configuring service..."
 if [[ ! -f "$ENV_FILE" ]]; then
