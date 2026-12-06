@@ -759,12 +759,14 @@ from .backup_manager import build_backup_router, register_backup_scheduler
 from .network_diagnostics import build_network_router
 from .monitoring import build_monitoring_router, register_monitor
 from .app_updates import build_update_router
+from .app_store import build_app_store_router
 
 app.include_router(build_storage_router(require_auth, require_post_origin, json_body))
 app.include_router(build_backup_router(require_auth, require_post_origin, json_body))
 app.include_router(build_network_router(require_auth, require_post_origin, json_body))
 app.include_router(build_monitoring_router(require_auth, require_post_origin, json_body))
 app.include_router(build_update_router(require_auth))
+app.include_router(build_app_store_router(require_auth, require_post_origin, json_body))
 register_backup_scheduler(app)
 register_monitor(app)
 
