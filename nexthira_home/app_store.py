@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import platform
 import shutil
@@ -262,9 +263,9 @@ def resolve_media_path(value: Any) -> Path | None:
 
 
 def ensure_app_data(app_id: str, data_root: Path) -> Path:
-    data_root.mkdir(parents=True, exist_ok=True)
-    if data_root.is_symlink():
+    if data_root.exists() and data_root.is_symlink():
         raise HTTPException(400, "Application storage cannot be a symbolic link.")
+    data_root.mkdir(parents=True, exist_ok=True)
     app_dir = data_root / app_id
     if app_dir.exists() and app_dir.is_symlink():
         raise HTTPException(400, "Application data directory cannot be a symbolic link.")
@@ -390,7 +391,7 @@ def installed_apps() -> list[dict[str, Any]]:
         if details.returncode:
             continue
         try:
-            info = __import__("json").loads(details.stdout)[0]
+            info = json.loads(details.stdout)[0]
         except (ValueError, IndexError, KeyError):
             continue
         labels = ((info.get("Config") or {}).get("Labels") or {})
@@ -410,7 +411,13 @@ def installed_apps() -> list[dict[str, Any]]:
                     })
                 except (TypeError, ValueError):
                     continue
-        primary = next((p["host"] for p in ports if f"{APP_CATALOG[app_id]['default_port']}/tcp" in p["container"]), None)
+        primary_spec = next((binding for binding in APP_CATALOG[app_id]["ports"] if binding.get("primary")), None)
+        primary_key = f"{primary_spec['container']}/{primary_spec['protocol']}" if primary_spec else None
+        primary_bindings = bindings.get(primary_key, []) if primary_key else []
+        try:
+            primary = int(primary_bindings[0].get("HostPort")) if primary_bindings else None
+        except (TypeError, ValueError):
+            primary = None
         installed.append({
             "id": app_id,
             "name": APP_CATALOG[app_id]["name"],
@@ -454,16 +461,14 @@ def start_app_install(app_id: str, body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(409, "This app is already installed.")
     app = APP_CATALOG[app_id]
     host_port = validate_port(body.get("port"), app["default_port"])
-    all_ports = [
-        host_port if binding.get("primary") else int(binding["host"])
-        for binding in app["ports"]
-    ]
-    for port in sorted(set(all_ports)):
+    for binding in app["ports"]:
+        port = host_port if binding.get("primary") else int(binding["host"])
+        socket_type = socket.SOCK_STREAM if binding["protocol"] == "tcp" else socket.SOCK_DGRAM
         try:
-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            with socket.socket(socket.AF_INET, socket_type) as probe:
                 probe.bind(("0.0.0.0", port))
         except OSError:
-            raise HTTPException(409, f"Host port {port} is already in use.")
+            raise HTTPException(409, f"Host port {port}/{binding['protocol']} is already in use.")
     data_root = resolve_data_root(body.get("location", "system"))
     if not data_root.parent.exists() and data_root != APP_DATA_ROOT:
         raise HTTPException(409, "Selected storage is unavailable.")
