@@ -85,8 +85,11 @@ def validate_mountpoint(value: Any) -> Path:
     path = Path(raw)
     if not path.is_absolute() or ".." in path.parts or path == MANAGED_ROOT or MANAGED_ROOT not in path.parents:
         raise HTTPException(400, "Mountpoint must be a child path under /mnt, for example /mnt/storage.")
+    parts = path.relative_to(MANAGED_ROOT).parts
+    if not parts or any(not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,79}", part) for part in parts):
+        raise HTTPException(400, "Mountpoint path segments may contain only letters, numbers, dots, underscores and hyphens.")
     current = MANAGED_ROOT
-    for part in path.relative_to(MANAGED_ROOT).parts:
+    for part in parts:
         current = current / part
         if current.is_symlink():
             raise HTTPException(400, "Mountpoint cannot traverse symbolic links.")
