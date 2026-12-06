@@ -48,3 +48,17 @@ Edit /etc/default/nexthira-home:
 Restart after changing configuration:
 
     sudo systemctl restart nexthira-home
+
+
+## Database management
+
+The authenticated dashboard includes a Database page for MariaDB/MySQL-compatible servers and PostgreSQL on Debian, Ubuntu, and Armbian systems using APT.
+
+- Install MariaDB server/client or PostgreSQL server/client from the dashboard. Package installation runs as a background task and writes to `/var/log/nexthira-home-database-install.log`.
+- Create and remove databases, create login users, change passwords, and assign read-only, read-write, or database-admin privileges.
+- Remote listener configuration is disabled by default. PostgreSQL requires a specific trusted CIDR; unrestricted networks are rejected. MySQL/MariaDB accounts should use exact source hosts instead of `%`.
+- The dashboard does not modify UFW/nftables rules or expose database ports automatically. Keep database access on a trusted LAN or VPN; do not publish database ports directly to the internet.
+- Database dumps are stored under `/var/backups/nexthira-home/databases` with restricted permissions. MariaDB uses SQL dumps; PostgreSQL uses custom-format dumps. Restore requires typing the exact target database name.
+- Database administration uses the host's local administrative socket (MariaDB/MySQL) and the local `postgres` OS account (PostgreSQL). If local administrative access is unavailable, the page reports the engine error instead of storing database administrator passwords in dashboard settings.
+
+Backups are not a substitute for an off-host copy. Copy important backups to separate storage.

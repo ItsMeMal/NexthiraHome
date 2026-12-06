@@ -751,6 +751,10 @@ async def terminal(websocket: WebSocket):
             pass
 
 
+from .database_manager import build_database_router
+app.include_router(build_database_router(require_auth, require_post_origin, json_body))
+
+
 @app.exception_handler(HTTPException)
 async def http_error(request: Request, exc: HTTPException):
     return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)

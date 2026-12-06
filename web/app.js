@@ -1,6 +1,6 @@
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
-const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null };
+const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null };
 
 function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
 function bytes(v) {
@@ -310,6 +310,138 @@ async function loadLogs() {
   $("#log-output").textContent = d.lines.join("\n") || "No journal entries returned.";
 }
 async function loadUsers() { const d = await api("/api/users"); renderUsers(d.users || []); }
+
+function databaseEngineLabel(engine) {
+  return engine === "mariadb" ? "MariaDB / MySQL" : "PostgreSQL";
+}
+function fillDatabaseSelect(selector, rows, emptyLabel) {
+  const el = $(selector);
+  if (!el) return;
+  const previous = el.value;
+  el.innerHTML = rows.length
+    ? rows.map(row => '<option value="' + esc(row.value) + '">' + esc(row.label) + '</option>').join("")
+    : '<option value="">' + esc(emptyLabel || "No available options") + '</option>';
+  el.disabled = !rows.length;
+  if (rows.some(row => row.value === previous)) el.value = previous;
+  else if (rows.length) el.value = rows[0].value;
+}
+function syncDatabaseSelectors() {
+  const data = state.databaseSnapshot;
+  if (!data) return;
+  const engineOptions = (data.engines || []).filter(engine => engine.installed).map(engine => ({value:engine.id,label:engine.label}));
+  ["#db-engine-select","#db-user-engine","#db-remote-engine","#db-backup-engine"].forEach(selector => fillDatabaseSelect(selector, engineOptions, "Install a database engine first"));
+  const selectedUserEngine = $("#db-user-engine").value;
+  const selectedBackupEngine = $("#db-backup-engine").value;
+  const selectedCreateEngine = $("#db-engine-select").value;
+  const selectedUserDbs = (data.databases || []).filter(row => row.engine === selectedUserEngine).map(row => ({value:row.name,label:row.name}));
+  const selectedBackupDbs = (data.databases || []).filter(row => row.engine === selectedBackupEngine).map(row => ({value:row.name,label:row.name}));
+  fillDatabaseSelect("#db-user-database", selectedUserDbs, "Create a database first");
+  fillDatabaseSelect("#db-backup-database", selectedBackupDbs, "No databases available");
+  $("#db-new-name").disabled = !selectedCreateEngine;
+  $("#db-user-host-row").classList.toggle("hidden", selectedUserEngine !== "mariadb");
+  const remoteEngine = $("#db-remote-engine").value;
+  const remote = data.remote && data.remote[remoteEngine] ? data.remote[remoteEngine] : {};
+  const remoteEngineInfo = (data.engines || []).find(engine => engine.id === remoteEngine);
+  $("#db-remote-enabled").checked = Boolean(remote.enabled);
+  $("#db-remote-port").value = remote.port || (remoteEngineInfo && remoteEngineInfo.port) || (remoteEngine === "mariadb" ? 3306 : 5432);
+  $("#db-remote-cidr-row").classList.toggle("hidden", remoteEngine !== "postgresql");
+  $("#db-remote-cidr").value = remote.cidr || "";
+  $("#db-remote-detail").textContent = remote.error || remote.note || "Remote access is disabled by default.";
+}
+function renderDatabaseEngines(engines, install) {
+  const rows = engines || [];
+  $("#database-engine-grid").innerHTML = rows.map(engine => {
+    const status = !engine.installed ? "NOT INSTALLED" : engine.ready ? "READY" : engine.active ? "AUTH / CLIENT ERROR" : "STOPPED";
+    const statusClass = engine.ready ? "good" : engine.installed ? "warning" : "muted";
+    let actions = "";
+    if (!engine.installed) {
+      actions = '<button class="button button-primary button-small" data-db-install="' + esc(engine.id) + '">' + (engine.id === "mariadb" ? "Install MariaDB" : "Install PostgreSQL") + '</button>';
+    } else if (engine.active) {
+      actions = '<button class="button button-quiet button-small" data-db-service="restart" data-db-engine="' + esc(engine.id) + '">Restart</button><button class="button button-danger button-small" data-db-service="stop" data-db-engine="' + esc(engine.id) + '">Stop</button>';
+    } else {
+      actions = '<button class="button button-primary button-small" data-db-service="start" data-db-engine="' + esc(engine.id) + '">Start service</button>';
+    }
+    const version = engine.version ? '<div class="database-engine-version">' + esc(engine.version) + '</div>' : "";
+    const detail = engine.error ? '<div class="database-engine-error">' + esc(engine.error) + '</div>' : '<div class="database-engine-meta">Service: ' + esc(engine.service) + ' · TCP ' + engine.port + '</div>';
+    return '<article class="database-engine-card"><div class="database-engine-top"><div><div class="panel-kicker">ENGINE / ' + (engine.id === "mariadb" ? "01" : "02") + '</div><h2>' + esc(engine.label) + '</h2></div><span class="database-status ' + statusClass + '">' + status + '</span></div>' + version + detail + '<div class="database-engine-actions">' + actions + '</div></article>';
+  }).join("");
+  const output = (install && install.output || []).join("\n");
+  $("#db-install-output").textContent = output;
+  $("#db-install-output").classList.toggle("hidden", !output);
+}
+function renderDatabaseList(rows) {
+  const items = rows || [];
+  $("#db-database-count").textContent = items.length + " DATABASES";
+  $("#db-database-list").innerHTML = items.map(row =>
+    '<div class="database-row"><div class="database-row-icon"><svg class="icon"><use href="#i-database"/></svg></div><div class="database-row-main"><strong>' + esc(row.name) + '</strong><small>' + esc(databaseEngineLabel(row.engine)) + '</small></div><div class="database-row-actions"><button class="button button-quiet button-small" data-db-backup-one="' + esc(row.name) + '" data-db-engine="' + esc(row.engine) + '">Backup</button><button class="button button-danger button-small" data-db-drop="' + esc(row.name) + '" data-db-engine="' + esc(row.engine) + '">Delete</button></div></div>'
+  ).join("") || '<div class="database-empty">No user databases found. Install an engine, start it, then create your first database.</div>';
+}
+function renderDatabaseUsers(rows) {
+  const items = rows || [];
+  $("#db-user-count").textContent = items.length + " USERS";
+  $("#db-user-list").innerHTML = items.map(row =>
+    '<div class="database-row database-user-row"><div class="database-row-icon"><svg class="icon"><use href="#i-users"/></svg></div><div class="database-row-main"><strong>' + esc(row.username) + '</strong><small>' + esc(databaseEngineLabel(row.engine)) + ' · host ' + esc(row.host) + '</small></div><div class="database-row-actions"><button class="button button-quiet button-small" data-db-user-grant="' + esc(row.username) + '" data-db-engine="' + esc(row.engine) + '" data-db-host="' + esc(row.host) + '">Privileges</button><button class="button button-quiet button-small" data-db-user-reset="' + esc(row.username) + '" data-db-engine="' + esc(row.engine) + '" data-db-host="' + esc(row.host) + '">Password</button><button class="button button-danger button-small" data-db-user-delete="' + esc(row.username) + '" data-db-engine="' + esc(row.engine) + '" data-db-host="' + esc(row.host) + '">Delete</button></div></div>'
+  ).join("") || '<div class="database-empty">No application database users found.</div>';
+}
+function renderDatabaseBackups(rows) {
+  const items = rows || [];
+  $("#db-backup-list").innerHTML = items.map(row =>
+    '<div class="database-row"><div class="database-row-icon"><svg class="icon"><use href="#i-file"/></svg></div><div class="database-row-main"><strong>' + esc(row.database) + '</strong><small>' + esc(databaseEngineLabel(row.engine)) + ' · ' + esc(row.created) + ' UTC · ' + bytes(row.size) + '</small></div><div class="database-row-actions"><button class="button button-quiet button-small" data-db-download="' + esc(row.filename) + '">Download</button><button class="button button-quiet button-small" data-db-restore="' + esc(row.filename) + '" data-db-engine="' + esc(row.engine) + '" data-db-name="' + esc(row.database) + '">Restore</button></div></div>'
+  ).join("") || '<div class="database-empty">No backups yet. Create one from the database catalog above.</div>';
+}
+function renderDatabases(data) {
+  state.databaseSnapshot = data;
+  renderDatabaseEngines(data.engines || [], data.install || {});
+  renderDatabaseList(data.databases || []);
+  renderDatabaseUsers(data.users || []);
+  renderDatabaseBackups(data.backups || []);
+  syncDatabaseSelectors();
+}
+async function loadDatabases() {
+  const d = await api("/api/databases");
+  renderDatabases(d);
+  if (state.databaseInstallTimer) clearTimeout(state.databaseInstallTimer);
+  if (d.install && d.install.running && state.page === "databases") {
+    state.databaseInstallTimer = setTimeout(() => loadDatabases().catch(error => toast(error.message, true)), 2500);
+  }
+}
+async function createDatabaseBackup(engine, database) {
+  try {
+    await api("/api/databases/backup", {method:"POST",body:{engine:engine,database:database}});
+    toast("Backup created for " + database + ".");
+    await loadDatabases();
+  } catch(error) { toast(error.message, true); }
+}
+async function downloadDatabaseBackup(filename) {
+  try {
+    const response = await fetch("/api/databases/backup/" + encodeURIComponent(filename), {credentials:"same-origin"});
+    let data = {};
+    if (!response.ok) { try { data = await response.json(); } catch(_) {} throw new Error(data.detail || "Backup download failed."); }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url; anchor.download = filename; anchor.click();
+    URL.revokeObjectURL(url);
+  } catch(error) { toast(error.message, true); }
+}
+async function databaseRowAction(button) {
+  const engine = button.dataset.dbEngine;
+  if (button.hasAttribute("data-db-backup-one")) {
+    await createDatabaseBackup(engine, button.dataset.dbBackupOne);
+    return;
+  }
+  if (button.hasAttribute("data-db-drop")) {
+    const name = button.dataset.dbDrop;
+    const confirmation = prompt('Type "' + name + '" to permanently delete this database:');
+    if (confirmation === null) return;
+    if (confirmation !== name) { toast("Database name did not match.", true); return; }
+    try {
+      await api("/api/databases/database/drop", {method:"POST",body:{engine:engine,name:name,confirmation:confirmation}});
+      toast("Database deleted."); await loadDatabases();
+    } catch(error) { toast(error.message, true); }
+  }
+}
+
 async function loadSystem() {
   const d = await api("/api/system/info");
   const pretty = (d.os_release.match(/PRETTY_NAME="([^"]+)"/) || [,"Unknown OS"])[1];
@@ -324,7 +456,7 @@ async function refreshAll() {
     renderNetwork(results[2]); renderServices(results[3].services || []); renderProcesses(results[4].processes || [], "#overview-processes");
   } catch(e) { $("#sidebar-led").classList.add("offline"); toast(e.message, true); }
 }
-const ROUTABLE_PAGES = new Set(["overview","storage","files","services","processes","logs","terminal","users","settings"]);
+const ROUTABLE_PAGES = new Set(["overview","storage","files","services","processes","logs","terminal","databases","users","settings"]);
 function readRoute() {
   const raw = location.hash.replace(/^#\/?/, "");
   const [pagePart, queryPart] = raw.split("?");
@@ -344,7 +476,7 @@ async function navigate(page, options) {
   state.page = page;
   $$(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.page === page));
   $$(".page-view").forEach(v => v.classList.toggle("active", v.id === "page-" + page));
-  const names = {overview:"Overview",storage:"Storage",files:"File manager",services:"Services",processes:"Processes",logs:"System logs",terminal:"Terminal",users:"Users",settings:"System"};
+  const names = {overview:"Overview",storage:"Storage",files:"File manager",services:"Services",processes:"Processes",logs:"System logs",terminal:"Terminal",databases:"Databases",users:"Users",settings:"System"};
   $("#breadcrumb-current").textContent = names[page] || page;
   $("#sidebar").classList.remove("open");
   try {
@@ -354,6 +486,7 @@ async function navigate(page, options) {
     if (page === "processes") await loadProcesses();
     if (page === "logs") await loadLogs();
     if (page === "users") await loadUsers();
+    if (page === "databases") await loadDatabases();
     if (page === "settings") { await loadSystem(); await pollUpdate(); }
     if (page === "terminal") connectTerminal();
   } catch(e) { toast(e.message, true); }
@@ -435,6 +568,119 @@ $("#user-form").addEventListener("submit", async e => {
     $("#user-form").reset(); $("#user-modal").classList.add("hidden"); toast("User account created."); await loadUsers();
   } catch(err) { toast(err.message,true); }
 });
+
+$("#db-refresh").addEventListener("click", () => loadDatabases().catch(error => toast(error.message, true)));
+["#db-engine-select","#db-user-engine","#db-backup-engine","#db-remote-engine"].forEach(selector => {
+  $(selector).addEventListener("change", syncDatabaseSelectors);
+});
+$("#db-create-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  try {
+    const engine = $("#db-engine-select").value;
+    const name = $("#db-new-name").value.trim();
+    await api("/api/databases/database", {method:"POST",body:{engine:engine,name:name}});
+    $("#db-new-name").value = "";
+    toast("Database " + name + " created.");
+    await loadDatabases();
+  } catch(error) { toast(error.message, true); }
+});
+$("#db-user-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  try {
+    const payload = {
+      engine:$("#db-user-engine").value, database:$("#db-user-database").value,
+      username:$("#db-user-name").value.trim(), password:$("#db-user-password").value,
+      host:$("#db-user-host").value.trim() || "localhost", privilege:$("#db-user-privilege").value
+    };
+    await api("/api/databases/users", {method:"POST",body:payload});
+    $("#db-user-form").reset();
+    $("#db-user-host").value = "localhost";
+    toast("Database user " + payload.username + " created.");
+    await loadDatabases();
+  } catch(error) { toast(error.message, true); }
+});
+$("#db-remote-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const engine = $("#db-remote-engine").value;
+  const enabled = $("#db-remote-enabled").checked;
+  const cidr = $("#db-remote-cidr").value.trim();
+  if (enabled && !confirm("Enable the database listener for remote connections? The OS firewall will not be changed. Keep the port restricted to a trusted LAN or VPN.")) return;
+  try {
+    await api("/api/databases/remote", {method:"POST",body:{engine:engine,enabled:enabled,cidr:cidr,port:Number($("#db-remote-port").value)}});
+    toast(enabled ? "Remote listener configuration applied." : "Remote listener disabled.");
+    await loadDatabases();
+  } catch(error) { toast(error.message, true); }
+});
+$("#db-backup-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  await createDatabaseBackup($("#db-backup-engine").value, $("#db-backup-database").value);
+});
+$("#database-engine-grid").addEventListener("click", async event => {
+  const install = event.target.closest("[data-db-install]");
+  const service = event.target.closest("[data-db-service]");
+  try {
+    if (install) {
+      await api("/api/databases/install", {method:"POST",body:{engine:install.dataset.dbInstall}});
+      toast("Database engine installation started.");
+      await loadDatabases();
+    } else if (service) {
+      await api("/api/databases/service", {method:"POST",body:{engine:service.dataset.dbEngine,action:service.dataset.dbService}});
+      toast("Database service " + service.dataset.dbService + " completed.");
+      await loadDatabases();
+    }
+  } catch(error) { toast(error.message, true); }
+});
+$("#db-database-list").addEventListener("click", event => {
+  const button = event.target.closest("[data-db-drop], [data-db-backup-one]");
+  if (button) databaseRowAction(button);
+});
+$("#db-user-list").addEventListener("click", async event => {
+  const button = event.target.closest("[data-db-user-grant], [data-db-user-reset], [data-db-user-delete]");
+  if (!button) return;
+  const engine = button.dataset.dbEngine;
+  const username = button.dataset.dbUserGrant || button.dataset.dbUserReset || button.dataset.dbUserDelete;
+  const host = button.dataset.dbHost || "localhost";
+  try {
+    if (button.hasAttribute("data-db-user-delete")) {
+      if (!confirm("Delete database account " + username + (engine === "mariadb" ? "@" + host : "") + "? PostgreSQL refuses to drop roles that still own objects.")) return;
+      await api("/api/databases/users/drop", {method:"POST",body:{engine:engine,username:username,host:host}});
+      toast("Database user deleted.");
+    } else if (button.hasAttribute("data-db-user-reset")) {
+      const password = prompt("Enter a new password (minimum 12 characters) for " + username + ":");
+      if (password === null) return;
+      await api("/api/databases/users/password", {method:"POST",body:{engine:engine,username:username,host:host,password:password}});
+      toast("Database password updated.");
+    } else {
+      const database = prompt("Database name to grant access to:");
+      if (!database) return;
+      const privilege = prompt("Privilege: read-only, read-write, or admin", "read-write");
+      if (!privilege) return;
+      await api("/api/databases/users/privileges", {method:"POST",body:{engine:engine,username:username,host:host,database:database.trim(),privilege:privilege.trim()}});
+      toast("Privileges updated for " + username + ".");
+    }
+    await loadDatabases();
+  } catch(error) { toast(error.message, true); }
+});
+$("#db-backup-list").addEventListener("click", async event => {
+  const download = event.target.closest("[data-db-download]");
+  const restore = event.target.closest("[data-db-restore]");
+  if (download) { await downloadDatabaseBackup(download.dataset.dbDownload); return; }
+  if (restore) {
+    const filename = restore.dataset.dbRestore;
+    const engine = restore.dataset.dbEngine;
+    const fallback = restore.dataset.dbName;
+    const target = prompt("Restore this backup into which existing database?", fallback);
+    if (!target) return;
+    const confirmation = prompt('This can overwrite objects in "' + target + '". Type the exact database name to continue:');
+    if (confirmation === null) return;
+    try {
+      await api("/api/databases/restore", {method:"POST",body:{engine:engine,filename:filename,database:target.trim(),confirmation:confirmation}});
+      toast("Database restore completed.");
+      await loadDatabases();
+    } catch(error) { toast(error.message, true); }
+  }
+});
+
 setInterval(() => { $("#clock").textContent = new Date().toLocaleTimeString([], {hour12:false}); }, 1000);
 setInterval(() => { if (state.page === "overview" && !$("#app-view").classList.contains("hidden")) refreshAll(); }, 5000);
 (async function init() { try { await api("/api/session"); showApp(); const route = readRoute(); await navigate(route.page, {updateUrl:false, filePath:route.filePath}); } catch(_) { showLogin(); } })();

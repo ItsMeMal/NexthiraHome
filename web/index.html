@@ -5,14 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#080b18">
   <title>Nexthira Home · Server Console</title>
-  <link rel="stylesheet" href="/assets/app.css?v=20261205-1">
-  <link rel="stylesheet" href="/assets/polar-spectrum.css?v=20261205-1">
+  <link rel="stylesheet" href="/assets/app.css?v=20261206-db1">
+  <link rel="stylesheet" href="/assets/polar-spectrum.css?v=20261206-db1">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css">
 </head>
 <body>
   <svg class="icon-bank" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
     <symbol id="i-harddrive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 14h18M7 17h.01M11 17h.01"/></symbol>
+    <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
     <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 1v3m6-3v3M9 20v3m6-3v3M1 9h3m-3 6h3m16-6h3m-3 6h3M10 10h4v4h-4z"/></symbol>
     <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
     <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-5-6-5m8 10h8"/></symbol>
@@ -74,6 +75,7 @@
       </nav>
       <div class="nav-caption nav-caption-spaced">ADMINISTRATION</div>
       <nav class="nav-list">
+        <button class="nav-item" data-page="databases"><svg class="icon"><use href="#i-database"/></svg><span>Databases</span></button>
         <button class="nav-item" data-page="users"><svg class="icon"><use href="#i-users"/></svg><span>Users</span></button>
         <button class="nav-item" data-page="settings"><svg class="icon"><use href="#i-settings"/></svg><span>System</span></button>
       </nav>
@@ -211,6 +213,41 @@
           <div class="terminal-note">This terminal runs with root privileges. Commands can modify or delete anything on the host.</div>
         </section>
 
+                <section class="page-view" id="page-databases">
+          <div class="page-heading"><div><div class="eyebrow">DATA / ENGINE & ACCESS CONTROL</div><h1>Databases<span class="heading-period">.</span></h1><p class="subtle">Install engines, manage databases and credentials, and protect your backups.</p></div><button class="button button-quiet" id="db-refresh">Refresh database status</button></div>
+          <div class="database-engine-grid" id="database-engine-grid"><div class="loading-row">Checking database engines…</div></div>
+          <pre class="database-install-output hidden" id="db-install-output"></pre>
+          <section class="panel database-panel"><div class="panel-heading"><div><div class="panel-kicker">CATALOG / SCHEMAS</div><h2>Databases</h2></div><span class="panel-mark" id="db-database-count">— DATABASES</span></div>
+            <form class="database-create-form" id="db-create-form"><label for="db-engine-select">Engine</label><select id="db-engine-select" required></select><label for="db-new-name">Database name</label><input id="db-new-name" maxlength="63" pattern="[A-Za-z_][A-Za-z0-9_-]*" placeholder="e.g. app_production" required><button class="button button-primary" type="submit">＋ Create database</button></form>
+            <div class="database-list" id="db-database-list"><div class="loading-row">Loading databases…</div></div>
+          </section>
+          <div class="database-layout-grid">
+            <section class="panel database-panel"><div class="panel-heading"><div><div class="panel-kicker">IDENTITY / GRANTS</div><h2>Database users</h2></div><span class="panel-mark" id="db-user-count">— USERS</span></div>
+              <form class="database-form" id="db-user-form"><div class="database-form-grid">
+                <label>Engine<select id="db-user-engine" required></select></label><label>Database<select id="db-user-database" required></select></label>
+                <label>Username<input id="db-user-name" maxlength="32" pattern="[A-Za-z_][A-Za-z0-9_-]*" placeholder="app_user" required></label>
+                <label>Password<input id="db-user-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="At least 12 characters" required></label>
+                <label id="db-user-host-row">Allowed host<input id="db-user-host" value="localhost" placeholder="localhost or exact IP"></label>
+                <label>Privilege<select id="db-user-privilege"><option value="read-only">Read only</option><option value="read-write" selected>Read / write</option><option value="admin">Database admin</option></select></label>
+              </div><div class="database-form-actions"><button class="button button-primary" type="submit">Create user & grant access</button></div><p class="database-help">Credentials are sent only to the local backend and are not stored by the dashboard. MySQL/MariaDB accounts default to localhost.</p></form>
+              <div class="database-list database-user-list" id="db-user-list"><div class="loading-row">Loading database users…</div></div>
+            </section>
+            <section class="panel database-panel"><div class="panel-heading"><div><div class="panel-kicker">LISTENER / NETWORK POLICY</div><h2>Remote access</h2></div><span class="panel-mark">TCP</span></div>
+              <form class="database-form" id="db-remote-form"><label>Database engine<select id="db-remote-engine" required></select></label>
+                <label for="db-remote-port">TCP port<input id="db-remote-port" type="number" min="1024" max="65535" value="3306" required></label>
+                <label class="database-check-row"><input id="db-remote-enabled" type="checkbox"><span>Allow remote database connections</span></label>
+                <label id="db-remote-cidr-row" for="db-remote-cidr">Trusted source network (CIDR)<input id="db-remote-cidr" placeholder="e.g. 192.168.1.0/24"></label>
+                <div class="database-help" id="db-remote-detail">Remote access is disabled by default.</div><button class="button button-quiet" type="submit">Apply network configuration</button></form>
+              <div class="database-warning"><strong>Security boundary</strong><span>This changes the database listener and PostgreSQL access rules only. NexthiraHome does not open firewall ports. Do not expose database ports directly to the public internet; use a trusted LAN or VPN. For MySQL/MariaDB, also create users restricted to exact source hosts instead of using %.</span></div>
+            </section>
+          </div>
+          <section class="panel database-panel database-backup-panel"><div class="panel-heading"><div><div class="panel-kicker">RECOVERY / EXPORTS</div><h2>Backups & restore</h2></div><span class="panel-mark">LOCAL · RESTRICTED</span></div>
+            <form class="database-create-form" id="db-backup-form"><label for="db-backup-engine">Engine</label><select id="db-backup-engine" required></select><label for="db-backup-database">Database</label><select id="db-backup-database" required></select><button class="button button-primary" type="submit">＋ Create backup</button></form>
+            <div class="database-list" id="db-backup-list"><div class="loading-row">Loading backups…</div></div>
+            <div class="database-help database-backup-note">Backups are stored in /var/backups/nexthira-home/databases with restricted permissions. PostgreSQL backups use custom format; MariaDB backups use SQL dumps.</div>
+          </section>
+        </section>
+
         <section class="page-view" id="page-users">
           <div class="page-heading"><div><div class="eyebrow">ACCESS / LOCAL ACCOUNTS</div><h1>Users<span class="heading-period">.</span></h1><p class="subtle">Manage Linux accounts on this host.</p></div><button class="button button-primary" id="add-user-open">＋ Add user</button></div>
           <section class="panel"><div class="panel-heading"><div><div class="panel-kicker">LOCAL IDENTITY DATABASE</div><h2>System accounts</h2></div><button class="button button-quiet button-small" id="users-refresh">Refresh</button></div><div id="user-list" class="user-list"><div class="loading-row">Reading accounts…</div></div></section>
@@ -249,6 +286,6 @@
   <div class="toast-region" id="toast-region" aria-live="polite"></div>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js"></script>
-  <script src="/assets/app.js?v=20261205-1"></script>
+  <script src="/assets/app.js?v=20261206-db1"></script>
 </body>
 </html>
