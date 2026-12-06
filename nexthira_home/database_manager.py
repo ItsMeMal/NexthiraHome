@@ -459,7 +459,7 @@ def create_database(engine: str, name: str) -> None:
     if engine == "mariadb":
         mysql_query(f"CREATE DATABASE {mysql_identifier(name)} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;")
     else:
-        postgres_query(f"CREATE DATABASE {postgres_identifier(name)} ENCODING 'UTF8';")
+        postgres_query(f"CREATE DATABASE {postgres_identifier(name)} WITH TEMPLATE template0 ENCODING 'UTF8';")
 
 
 def drop_database(engine: str, name: str, confirmation: str) -> None:
