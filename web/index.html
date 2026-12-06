@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#080b18">
   <title>Nexthira Home · Server Console</title>
   <link rel="stylesheet" href="/assets/app.css?v=20261206-db1">
-  <link rel="stylesheet" href="/assets/polar-spectrum.css?v=20261206-sidebar-scroll1">
+  <link rel="stylesheet" href="/assets/polar-spectrum.css?v=20261206-appstore1">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css">
 </head>
 <body>
@@ -73,6 +73,7 @@
         <button class="nav-item" data-page="services"><svg class="icon"><use href="#i-layers"/></svg><span>Services</span><kbd>03</kbd></button>
         <button class="nav-item" data-page="processes"><svg class="icon"><use href="#i-cpu"/></svg><span>Processes</span><kbd>04</kbd></button>
         <button class="nav-item" data-page="logs"><svg class="icon"><use href="#i-file"/></svg><span>System logs</span><kbd>05</kbd></button>
+        <button class="nav-item" data-page="apps"><svg class="icon"><use href="#i-layers"/></svg><span>App Store</span></button>
         <button class="nav-item" data-page="terminal"><svg class="icon"><use href="#i-terminal"/></svg><span>Terminal</span><kbd>06</kbd></button>
       </nav>
       <div class="nav-caption nav-caption-spaced">ADMINISTRATION</div>
@@ -239,7 +240,47 @@
           <div class="terminal-note">This terminal runs with root privileges. Commands can modify or delete anything on the host.</div>
         </section>
 
-                <section class="page-view" id="page-databases">
+                <section class="page-view" id="page-apps">
+          <div class="page-heading"><div><div class="eyebrow">HOMELAB / APPLICATIONS</div><h1>App Store<span class="heading-period">.</span></h1><p class="subtle">Install useful self-hosted apps on this device.</p></div><button class="button button-quiet" id="app-store-refresh">Refresh catalog</button></div>
+          <section class="panel app-runtime-panel">
+            <div class="panel-heading"><div><div class="panel-kicker">CONTAINER RUNTIME / OPTIONAL</div><h2>Docker Engine</h2></div><span class="app-runtime-badge" id="app-runtime-badge">CHECKING</span></div>
+            <div class="app-runtime-body"><div id="app-runtime-summary" class="app-runtime-summary">Checking Docker availability…</div><div class="app-runtime-actions"><button class="button button-primary hidden" id="app-runtime-action">Install Docker Engine</button></div></div>
+            <p class="app-store-footnote">Docker is only used for apps installed from this catalog. It is not required by the rest of NexthiraHome. The installer uses the system APT package.</p>
+          </section>
+          <section class="app-store-section">
+            <div class="app-section-heading"><div><div class="panel-kicker">CATALOG</div><h2>Discover apps</h2><p class="subtle">Curated apps with ARM64 and x86-64 images.</p></div><span class="panel-mark" id="app-catalog-count">— APPS</span></div>
+            <div id="app-catalog-grid" class="app-catalog-grid"><div class="loading-row">Loading app catalog…</div></div>
+          </section>
+          <section class="panel app-installed-panel">
+            <div class="panel-heading"><div><div class="panel-kicker">YOUR HOMELAB</div><h2>Installed apps</h2></div><span class="panel-mark" id="app-installed-count">— INSTALLED</span></div>
+            <div id="app-installed-list" class="app-installed-list"><div class="loading-row">Checking installed apps…</div></div>
+          </section>
+          <section class="panel app-operation-panel hidden" id="app-operation-panel">
+            <div class="panel-heading"><div><div class="panel-kicker">APP STORE / TASK</div><h2 id="app-operation-title">Operation</h2></div><span class="app-runtime-badge" id="app-operation-status">RUNNING</span></div>
+            <p class="app-operation-message" id="app-operation-message">Working…</p>
+            <pre class="app-operation-output" id="app-operation-output"></pre>
+          </section>
+        </section>
+
+        <div class="modal-backdrop hidden" id="app-install-modal">
+          <form class="modal-card app-install-modal" id="app-install-form">
+            <div class="modal-heading"><div><div class="eyebrow">APP STORE / INSTALLATION</div><h2 id="app-install-title">Install app</h2></div><button type="button" class="modal-close" id="app-install-close">×</button></div>
+            <div id="app-install-description" class="app-install-description"></div>
+            <label>Application data location<select id="app-install-location" required></select></label>
+            <label>Web interface host port<input id="app-install-port" type="number" min="1024" max="65535" required></label>
+            <label id="app-install-media-row" class="hidden">Existing media folder (optional)<input id="app-install-media" placeholder="/mnt/your-drive/Media"></label>
+            <p class="database-help" id="app-install-storage-note">Each app receives its own data directory. Uninstalling an app keeps this data.</p>
+            <div class="app-install-actions"><button type="button" class="button button-quiet" id="app-install-cancel">Cancel</button><button type="submit" class="button button-primary" id="app-install-submit">Install app</button></div>
+          </form>
+        </div>
+        <div class="modal-backdrop hidden" id="app-logs-modal">
+          <div class="modal-card app-logs-modal">
+            <div class="modal-heading"><div><div class="eyebrow">APP STORE / CONTAINER OUTPUT</div><h2 id="app-logs-title">Application logs</h2></div><button type="button" class="modal-close" id="app-logs-close">×</button></div>
+            <pre id="app-logs-output" class="app-logs-output">Loading logs…</pre>
+          </div>
+        </div>
+
+        <section class="page-view" id="page-databases">
           <div class="page-heading"><div><div class="eyebrow">DATA / ENGINE & ACCESS CONTROL</div><h1>Databases<span class="heading-period">.</span></h1><p class="subtle">Install engines, manage databases and credentials, and protect your backups.</p></div><button class="button button-quiet" id="db-refresh">Refresh database status</button></div>
           <div class="database-engine-grid" id="database-engine-grid"><div class="loading-row">Checking database engines…</div></div>
           <pre class="database-install-output hidden" id="db-install-output"></pre>
