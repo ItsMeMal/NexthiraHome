@@ -1,0 +1,94 @@
+import io
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi import HTTPException
+
+from nexthira_home import app_updates, backup_manager, monitoring
+from nexthira_home.network_diagnostics import validate_host
+from nexthira_home.storage_manager import validate_mountpoint
+
+
+class StorageFeatureTests(unittest.TestCase):
+    def test_mountpoint_must_be_under_mnt(self):
+        self.assertEqual(str(validate_mountpoint("/mnt/data/archive")), "/mnt/data/archive")
+        for value in ("/etc", "/mnt/../etc", "/mnt"):
+            with self.subTest(value=value), self.assertRaises(HTTPException):
+                validate_mountpoint(value)
+
+
+class BackupFeatureTests(unittest.TestCase):
+    def test_backup_and_restore_round_trip(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source"
+            source.mkdir()
+            (source / "config.txt").write_text("nexthira", encoding="utf-8")
+            backup_dir = root / "backups"
+            with patch.object(backup_manager, "BACKUP_DIR", backup_dir):
+                created = backup_manager.create_system_backup(str(source))
+                destination = root / "restore"
+                result = backup_manager.restore_system_backup(created["filename"], str(destination), created["filename"])
+            self.assertEqual(result["restored_files"], 1)
+            self.assertEqual((destination / "source" / "config.txt").read_text(encoding="utf-8"), "nexthira")
+
+    def test_restore_rejects_path_traversal(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            backup_dir = root / "backups"
+            backup_dir.mkdir()
+            filename = "unsafe__20261206T000000Z__deadbeef.tar.gz"
+            archive_path = backup_dir / filename
+            with tarfile.open(archive_path, "w:gz") as archive:
+                info = tarfile.TarInfo("../outside.txt")
+                data = b"unsafe"
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+            with patch.object(backup_manager, "BACKUP_DIR", backup_dir):
+                with self.assertRaises(HTTPException):
+                    backup_manager.restore_system_backup(filename, str(root / "restore"), filename)
+
+    def test_backup_source_cannot_include_backup_destination(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            backup_dir = root / "backups" / "system"
+            with patch.object(backup_manager, "BACKUP_DIR", backup_dir):
+                with self.assertRaises(HTTPException):
+                    backup_manager.validate_source(str(root))
+
+
+class NetworkFeatureTests(unittest.TestCase):
+    def test_hostname_validation(self):
+        self.assertEqual(validate_host("example.com"), "example.com")
+        self.assertEqual(validate_host("192.168.1.1"), "192.168.1.1")
+        for value in ("-bad.example", "example.com;id", "bad host"):
+            with self.subTest(value=value), self.assertRaises(HTTPException):
+                validate_host(value)
+
+
+class MonitoringFeatureTests(unittest.TestCase):
+    def test_threshold_validation_and_persistence(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with patch.object(monitoring, "DB_FILE", Path(temporary) / "metrics.sqlite3"):
+                values = monitoring.update_thresholds({"cpu": 75, "temperature": 90})
+                self.assertEqual(values["cpu"], 75.0)
+                snapshot = monitoring.read_monitoring(24)
+                self.assertEqual(snapshot["thresholds"]["temperature"], 90.0)
+                with self.assertRaises(HTTPException):
+                    monitoring.update_thresholds({"disk": 101})
+
+
+class AppUpdateFeatureTests(unittest.TestCase):
+    def test_installed_build_metadata(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "build.json"
+            path.write_text('{"commit":"abc1234","installed_at":"2026-12-06T00:00:00Z"}', encoding="utf-8")
+            with patch.object(app_updates, "BUILD_FILE", path):
+                self.assertEqual(app_updates.installed_build()["commit"], "abc1234")
+
+
+if __name__ == "__main__":
+    unittest.main()
