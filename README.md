@@ -13,7 +13,7 @@ A custom, lightweight homelab control panel for Armbian devices such as the HG68
 - Package updates, reboot, and shutdown controls
 - Cookie-based login with a password generated during installation
 - SMART disk health checks and persistent mounts managed through a guarded /etc/fstab entry
-- System file backups with scheduled runs, retention and safe non-overwriting restore
+- Scheduled file and MariaDB/PostgreSQL backups with retention; system archive restore rejects overwrites and unsafe paths
 - Network diagnostics for ping, DNS resolution, default routes and resolver configuration
 - Persistent 30-second monitoring history, configurable thresholds and alert history
 - NexthiraHome update checker comparing the installed build with the GitHub main branch
@@ -75,7 +75,7 @@ Install `smartmontools` (the installer includes it) to inspect SMART health on s
 
 ## System file backup
 
-The Backup Center creates compressed archives under `/var/backups/nexthira-home/system`. Scheduled jobs run while Nexthira Home is running and keep the configured number of days. Restore rejects path traversal, symbolic links and special files, and never overwrites existing paths. Keep a separate off-host copy of important backups.
+The Backup Center creates compressed file archives under `/var/backups/nexthira-home/system` and can schedule either directory/file backups or backups of a READY MariaDB/PostgreSQL database. Database archives remain in the Database Manager backup directory and can be downloaded or restored from the Databases page. Scheduled jobs run while Nexthira Home is running and apply retention to the scheduled target. System restore rejects path traversal, symbolic links and special files, and never overwrites existing paths. Keep a separate off-host copy of important backups.
 
 ## Monitoring and network diagnostics
 
