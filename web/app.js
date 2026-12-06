@@ -680,11 +680,12 @@ function renderAppStore(data) {
     const tone = app.installed ? "installed" : app.compatible ? "available" : "unsupported";
     const ports = (app.ports || []).map(port => esc(port.label) + " · " + esc(port.host)).join(" / ");
     const disabled = !ready || !app.compatible || app.installed;
-    const note = !app.compatible ? app.reason : app.installed ? "Already installed on this device." : (app.resource_level === "heavy" ? "Higher resource use · better suited to a device with more memory." : "Suitable for a small home server.");
+    const note = !app.compatible ? app.reason : app.installed ? "Already installed on this device." : (app.resource_level === "heavy" ? "Higher resource use · better suited to a device with more memory." : app.resource_level === "medium" ? "Moderate resource use." : "Lightweight for a small home server.");
+    const security = app.security_note ? '<div class="app-card-warning">' + esc(app.security_note) + '</div>' : "";
     return '<article class="app-card">' +
       '<div class="app-card-top"><span class="app-card-icon">' + esc(app.icon || "📦") + '</span><span class="app-card-status ' + tone + '">' + status + '</span></div>' +
       '<div class="app-card-title"><h3>' + esc(app.name) + '</h3><span>' + esc(app.category) + '</span></div>' +
-      '<p class="app-card-description">' + esc(app.description) + '</p>' +
+      '<p class="app-card-description">' + esc(app.description) + '</p>' + security +
       '<div class="app-card-meta"><span>IMAGE</span><code>' + esc(app.image) + '</code></div>' +
       '<div class="app-card-meta"><span>PORTS</span><small>' + ports + '</small></div>' +
       '<div class="app-card-foot"><small>' + esc(note) + '</small><button class="button button-primary button-small" data-app-install="' + esc(app.id) + '"' + (disabled ? " disabled" : "") + '>' + (app.installed ? "Installed" : "Install") + '</button></div>' +
@@ -735,7 +736,7 @@ function openAppInstall(appId) {
   if (!app || !app.compatible || app.installed) return;
   state.appInstallTarget = appId;
   $("#app-install-title").textContent = "Install " + app.name;
-  $("#app-install-description").textContent = app.description;
+  $("#app-install-description").textContent = app.description + (app.security_note ? " " + app.security_note : "");
   $("#app-install-port").value = app.default_port;
   $("#app-install-media").value = "";
   $("#app-install-media-row").classList.toggle("hidden", !app.media_mount);
