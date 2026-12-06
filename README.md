@@ -17,6 +17,7 @@ A custom, lightweight homelab control panel for Armbian devices such as the HG68
 - Network diagnostics for ping, DNS resolution, default routes and resolver configuration
 - Persistent 30-second monitoring history, configurable thresholds and alert history
 - NexthiraHome update checker comparing the installed build with the GitHub main branch
+- Curated App Store for selected ARM64/AMD64 container apps, with install, lifecycle controls, logs, and persistent app data
 
 ## Install on Armbian / Debian Bookworm
 
@@ -68,6 +69,18 @@ The authenticated dashboard includes a Database page for MariaDB/MySQL-compatibl
 
 Backups are not a substitute for an off-host copy. Copy important backups to separate storage.
 
+
+
+## App Store
+
+The App Store provides a small, curated catalog of self-hosted applications: Uptime Kuma, Vaultwarden, Syncthing, Jellyfin, and qBittorrent. It uses Docker Engine for these applications only; Docker is not required by the rest of NexthiraHome and is not installed automatically with the dashboard.
+
+- Install Docker Engine on supported APT-based systems from the App Store when you choose to use it.
+- The catalog checks the host architecture before enabling an app. The current catalog targets AMD64 and ARM64 images; unsupported devices are shown as incompatible rather than attempting installation.
+- App data is stored separately per application. The default location is `/var/lib/nexthira-home/apps`; mounted drives under `/mnt` or `/media` can be selected to store app data in a `nexthira-apps` directory on that drive.
+- The App Store supports install, start, stop, restart, container logs, and uninstall. Uninstall removes the container but deliberately preserves its data directory.
+- Jellyfin can optionally receive an existing media directory mounted read-only.
+- Published application ports are reachable through the host network. Keep them on a trusted home network and do not expose them directly to the public internet. The catalog does not modify router or firewall rules.
 
 ## Storage health and persistent mounts
 
