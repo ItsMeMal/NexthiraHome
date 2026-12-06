@@ -120,7 +120,7 @@ function renderStorage(devices) {
       (u ? '<div class="disk-bar" style="margin:12px 0 0 48px"><i style="width:' + u.percent + '%"></i></div><div class="disk-sub" style="margin-left:48px">' + bytes(u.used) + ' used · ' + bytes(u.free) + ' free · ' + u.percent + '%</div>' : "") +
       (action ? '<div class="device-actions">' + action + '</div>' : "") + '</article>';
   }).join("") || '<div class="loading-row">No block devices detected.</div>';
-  $("[data-mount-uuid]", $("#storage-device-list")).forEach(b => b.addEventListener("click", async () => {
+  $$("[data-mount-uuid]", $("#storage-device-list")).forEach(b => b.addEventListener("click", async () => {
     const uuid = b.dataset.mountUuid;
     const mountpoint = prompt("Mountpoint under /mnt:", "/mnt/nexthira/" + uuid.slice(0, 8));
     if (!mountpoint) return;
@@ -131,14 +131,14 @@ function renderStorage(devices) {
       await loadStorage();
     } catch(e) { toast(e.message, true); }
   }));
-  $("[data-unmount-uuid]", $("#storage-device-list")).forEach(b => b.addEventListener("click", async () => {
+  $$("[data-unmount-uuid]", $("#storage-device-list")).forEach(b => b.addEventListener("click", async () => {
     if (!confirm("Unmount " + b.dataset.unmount + " and remove its Nexthira fstab entry when present?")) return;
     try {
       await api("/api/storage/mount-config", {method:"POST",body:{action:"unmount",uuid:b.dataset.unmountUuid,mountpoint:b.dataset.unmount,remove_persistent:true}});
       toast("Filesystem unmounted."); await loadStorage();
     } catch(e) { toast(e.message, true); }
   }));
-  $("[data-smart]", $("#storage-device-list")).forEach(b => b.addEventListener("click", async () => {
+  $$("[data-smart]", $("#storage-device-list")).forEach(b => b.addEventListener("click", async () => {
     try { await loadStorageSmart(b.dataset.smart); } catch(e) { toast(e.message, true); }
   }));
 }
