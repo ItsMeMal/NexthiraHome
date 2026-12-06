@@ -111,22 +111,35 @@ function renderStorage(devices) {
       '<span class="device-badge">' + esc(String(d.type).toUpperCase()) + '</span>' +
       (mount ? '<span class="device-badge">MOUNT · ' + esc(mount) + '</span>' : '<span class="device-badge">NOT MOUNTED</span>');
     let action = "";
+    if (d.type === "disk") action = '<button class="button button-quiet button-small" data-smart="' + esc(d.path) + '">SMART health</button>';
     if (d.type !== "disk" && d.uuid) {
-      if (mount && mount.indexOf("/mnt/nexthira/") === 0) action = '<button class="button button-quiet button-small" data-unmount="' + esc(mount) + '">Unmount</button>';
-      else if (!mount) action = '<button class="button button-quiet button-small" data-mount="' + esc(d.uuid) + '">Mount to /mnt/nexthira</button>';
+      if (mount && mount.indexOf("/mnt/") === 0) action += '<button class="button button-quiet button-small" data-unmount-uuid="' + esc(d.uuid) + '" data-unmount="' + esc(mount) + '">Unmount</button>';
+      else if (!mount) action += '<button class="button button-quiet button-small" data-mount-uuid="' + esc(d.uuid) + '">Mount options</button>';
     }
     return '<article class="device-card"><div class="device-card-top"><div class="device-glyph"><svg class="icon"><use href="#i-harddrive"/></svg></div><div class="device-title"><strong>' + esc(d.path) + '</strong><small>' + esc([d.model,d.transport,d.filesystem].filter(Boolean).join(" · ") || d.type) + '</small></div><div class="device-size">' + bytes(d.size) + '</div></div><div class="device-badges">' + badges + '</div>' +
       (u ? '<div class="disk-bar" style="margin:12px 0 0 48px"><i style="width:' + u.percent + '%"></i></div><div class="disk-sub" style="margin-left:48px">' + bytes(u.used) + ' used · ' + bytes(u.free) + ' free · ' + u.percent + '%</div>' : "") +
       (action ? '<div class="device-actions">' + action + '</div>' : "") + '</article>';
   }).join("") || '<div class="loading-row">No block devices detected.</div>';
-  $$("[data-mount]", $("#storage-device-list")).forEach(b => b.addEventListener("click", async () => {
-    try { await api("/api/storage/mount", { method:"POST", body:{uuid:b.dataset.mount} }); toast("Filesystem mounted."); await loadStorage(); }
-    catch(e) { toast(e.message, true); }
+  $("[data-mount-uuid]", $("#storage-device-list")).forEach(b => b.addEventListener("click", async () => {
+    const uuid = b.dataset.mountUuid;
+    const mountpoint = prompt("Mountpoint under /mnt:", "/mnt/nexthira/" + uuid.slice(0, 8));
+    if (!mountpoint) return;
+    const persistent = confirm("Make this mount persistent across reboots? This adds a guarded UUID entry to /etc/fstab.");
+    try {
+      await api("/api/storage/mount-config", {method:"POST",body:{action:"mount",uuid:uuid,mountpoint:mountpoint,persistent:persistent}});
+      toast(persistent ? "Filesystem mounted and saved for boot." : "Filesystem mounted for this session.");
+      await loadStorage();
+    } catch(e) { toast(e.message, true); }
   }));
-  $$("[data-unmount]", $("#storage-device-list")).forEach(b => b.addEventListener("click", async () => {
-    if (!confirm("Unmount " + b.dataset.unmount + "?")) return;
-    try { await api("/api/storage/unmount", { method:"POST", body:{mountpoint:b.dataset.unmount} }); toast("Filesystem unmounted."); await loadStorage(); }
-    catch(e) { toast(e.message, true); }
+  $("[data-unmount-uuid]", $("#storage-device-list")).forEach(b => b.addEventListener("click", async () => {
+    if (!confirm("Unmount " + b.dataset.unmount + " and remove its Nexthira fstab entry when present?")) return;
+    try {
+      await api("/api/storage/mount-config", {method:"POST",body:{action:"unmount",uuid:b.dataset.unmountUuid,mountpoint:b.dataset.unmount,remove_persistent:true}});
+      toast("Filesystem unmounted."); await loadStorage();
+    } catch(e) { toast(e.message, true); }
+  }));
+  $("[data-smart]", $("#storage-device-list")).forEach(b => b.addEventListener("click", async () => {
+    try { await loadStorageSmart(b.dataset.smart); } catch(e) { toast(e.message, true); }
   }));
 }
 function renderServices(services) {
@@ -451,8 +464,144 @@ async function databaseRowAction(button) {
   }
 }
 
+async function loadStorageSmart(device) {
+  const data = await api("/api/storage/smart?device=" + encodeURIComponent(device));
+  const status = data.passed === true ? "PASSED" : data.passed === false ? "WARNING" : "UNKNOWN";
+  const statusClass = data.passed === true ? "good" : "warning";
+  const rows = [
+    ["DEVICE", data.device], ["MODEL", data.model], ["HEALTH", status],
+    ["TEMPERATURE", data.temperature_c == null ? "—" : data.temperature_c + " °C"],
+    ["POWER-ON TIME", data.power_on_hours == null ? "—" : data.power_on_hours + " hours"],
+    ["NVME LIFE USED", data.percentage_used == null ? "—" : data.percentage_used + "%"],
+    ["REALLOCATED SECTORS", data.reallocated_sectors == null ? "—" : data.reallocated_sectors]
+  ];
+  $("#storage-smart-results").innerHTML = '<div class="database-row"><div class="database-row-main"><strong>' + esc(data.model) + ' · ' + esc(data.device) + '</strong><small>' + esc(data.message) + '</small></div><span class="database-status ' + statusClass + '">' + status + '</span></div>' +
+    rows.map(row => '<div class="setting-row"><span>' + esc(row[0]) + '</span><strong>' + esc(row[1]) + '</strong></div>').join("") +
+    (data.attributes && data.attributes.length ? '<div class="database-empty">SMART attributes: ' + data.attributes.map(x => esc(x.name) + ' ' + esc(x.raw == null ? "—" : x.raw)).join(" · ") + '</div>' : "");
+}
+
+let lastNetworkSample = null;
+async function loadNetworkDiagnostics() {
+  const [route, network] = await Promise.all([api("/api/network/diagnostics"), api("/api/network")]);
+  const routeRows = [];
+  (route.default_routes || []).forEach(item => routeRows.push(["DEFAULT ROUTE", [item.dst || "default", item.gateway ? "via " + item.gateway : "", item.dev ? "dev " + item.dev : ""].filter(Boolean).join(" · ")]));
+  (route.dns_servers || []).forEach((server, index) => routeRows.push(["DNS " + (index + 1), server]));
+  $("#network-route-details").innerHTML = routeRows.map(row => '<div class="setting-row"><span>' + esc(row[0]) + '</span><strong>' + esc(row[1]) + '</strong></div>').join("") || '<div class="database-empty">No default route or resolver configured.</div>';
+  const now = Date.now(), current = {};
+  $("#network-interface-details").innerHTML = (network.interfaces || []).filter(item => item.name !== "lo").map(item => {
+    const old = lastNetworkSample && lastNetworkSample.values[item.name];
+    const seconds = lastNetworkSample ? Math.max(0.5, (now - lastNetworkSample.at) / 1000) : 0;
+    const rxRate = old ? Math.max(0, item.rx_bytes - old.rx) / seconds : 0;
+    const txRate = old ? Math.max(0, item.tx_bytes - old.tx) / seconds : 0;
+    current[item.name] = {rx:item.rx_bytes,tx:item.tx_bytes};
+    return '<div class="setting-row"><span>' + esc(item.name) + ' · ' + (item.up ? "UP" : "DOWN") + '<small> ' + esc((item.ipv4 || []).join(" · ") || "No IPv4") + '</small></span><strong>↓ ' + bytes(rxRate) + '/s · ↑ ' + bytes(txRate) + '/s</strong></div>';
+  }).join("") || '<div class="database-empty">No network interfaces found.</div>';
+  lastNetworkSample = {at:now,values:current};
+}
+async function runNetworkTest(kind) {
+  const isPing = kind === "ping";
+  const input = $(isPing ? "#network-ping-host" : "#network-dns-host");
+  const output = $(isPing ? "#network-ping-result" : "#network-dns-result");
+  const button = $(isPing ? '#network-ping-form button[type="submit"]' : '#network-dns-form button[type="submit"]');
+  button.disabled = true;
+  output.textContent = "Running diagnostic…";
+  try {
+    const result = await api("/api/network/diagnostics/" + kind, {method:"POST",body:{host:input.value.trim()}});
+    if (isPing) {
+      const latency = result.latency_ms ? "min/avg/max " + result.latency_ms.min + " / " + result.latency_ms.avg + " / " + result.latency_ms.max + " ms" : "No latency samples";
+      output.textContent = (result.reachable ? "REACHABLE" : "UNREACHABLE") + " · packet loss " + (result.packet_loss_percent == null ? "—" : result.packet_loss_percent + "%") + " · " + latency + "\n\n" + result.output;
+    } else {
+      output.textContent = result.resolved ? "RESOLVED\n" + result.addresses.join("\n") : "DNS LOOKUP FAILED\n" + (result.error || "No addresses returned.");
+    }
+  } catch(error) { output.textContent = error.message; }
+  finally { button.disabled = false; }
+}
+
+async function loadSystemBackups() {
+  const data = await api("/api/backups/system");
+  const backups = data.backups || [];
+  $("#system-backup-list").innerHTML = backups.map(item =>
+    '<div class="database-row"><div class="database-row-icon">▣</div><div class="database-row-main"><strong>' + esc(item.filename) + '</strong><small>' + esc(item.created) + ' · ' + bytes(item.size) + '</small></div><div class="database-row-actions"><button class="button button-quiet button-small" data-system-backup-download="' + esc(item.filename) + '">Download</button></div></div>'
+  ).join("") || '<div class="database-empty">No system file backups created yet.</div>';
+  $("#system-restore-file").innerHTML = backups.map(item => '<option value="' + esc(item.filename) + '">' + esc(item.filename) + '</option>').join("") || '<option value="">No backup archives available</option>';
+  $("#system-restore-file").disabled = !backups.length;
+  $("#system-restore-form").querySelector('button[type="submit"]').disabled = !backups.length;
+  const schedules = data.schedules || [];
+  $("#backup-schedule-list").innerHTML = schedules.map(item =>
+    '<div class="database-row"><div class="database-row-main"><strong>' + esc(item.source) + '</strong><small>Every ' + esc(item.interval_hours) + 'h · keep ' + esc(item.retention_days) + 'd · next ' + new Date(item.next_run * 1000).toLocaleString() + (item.last_error ? ' · ERROR: ' + esc(item.last_error) : "") + '</small></div><div class="database-row-actions"><button class="button button-danger button-small" data-backup-schedule-delete="' + esc(item.id) + '">Remove</button></div></div>'
+  ).join("") || '<div class="database-empty">No scheduled backups configured.</div>';
+}
+async function downloadSystemBackup(filename) {
+  const response = await fetch("/api/backups/system/download/" + encodeURIComponent(filename), {credentials:"same-origin"});
+  if (!response.ok) {
+    let data = {};
+    try { data = await response.json(); } catch(_) {}
+    throw new Error(data.detail || "Backup download failed.");
+  }
+  const url = URL.createObjectURL(await response.blob());
+  const anchor = document.createElement("a");
+  anchor.href = url; anchor.download = filename; anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+function monitorPath(samples, key) {
+  const values = samples.map(item => item[key]).filter(value => value != null);
+  if (!values.length) return "";
+  const width = 850, height = 160, left = 25, top = 16;
+  return values.map((value,index) => {
+    const x = left + (values.length < 2 ? 0 : index / (values.length - 1) * width);
+    const y = top + height - Math.max(0,Math.min(100,Number(value))) / 100 * height;
+    return (index ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
+  }).join(" ");
+}
+async function loadMonitoring() {
+  const hours = Number($("#monitor-hours").value || 24);
+  const data = await api("/api/monitoring?hours=" + hours);
+  const samples = data.samples || [];
+  const latest = samples[samples.length - 1];
+  $("#monitor-stat-grid").innerHTML = ["cpu","memory","disk","temperature"].map(metric => {
+    const value = latest && latest[metric] != null ? Number(latest[metric]).toFixed(1) + (metric === "temperature" ? " °C" : "%") : "—";
+    return '<div class="page-stat"><small>' + metric.toUpperCase() + '</small><strong>' + value + '</strong></div>';
+  }).join("");
+  const cpu = monitorPath(samples,"cpu"), memory = monitorPath(samples,"memory"), disk = monitorPath(samples,"disk");
+  $("#monitor-chart").innerHTML = '<path class="grid-line" d="M25 16H875 M25 96H875 M25 176H875"/><path class="cpu-line" d="' + cpu + '"/><path class="memory-line" d="' + memory + '"/><path class="disk-line" d="' + disk + '"/>' + (!samples.length ? '<text x="25" y="35" fill="#9aa8ca">No samples yet. The monitor records every 30 seconds.</text>' : "");
+  const thresholds = data.thresholds || {};
+  ["cpu","memory","disk","temperature"].forEach(metric => { $("#threshold-" + metric).value = thresholds[metric] == null ? "" : thresholds[metric]; });
+  const alerts = data.alerts || [];
+  $("#monitor-alert-count").textContent = alerts.length + " ALERTS";
+  $("#monitor-alert-list").innerHTML = alerts.map(item => {
+    const active = !item.resolved_at;
+    const stateLabel = active ? "ACTIVE" : "RESOLVED";
+    const value = Number(item.value).toFixed(1) + (item.metric === "temperature" ? " °C" : "%");
+    return '<div class="database-row"><div class="database-row-main"><strong>' + esc(item.metric.toUpperCase()) + ' · ' + value + ' / ' + item.threshold + '</strong><small>' + new Date(item.ts * 1000).toLocaleString() + ' · ' + stateLabel + (item.acknowledged_at ? ' · ACKNOWLEDGED' : "") + '</small></div><div class="database-row-actions">' + (!item.acknowledged_at ? '<button class="button button-quiet button-small" data-alert-ack="' + item.id + '">Acknowledge</button>' : "") + '</div></div>';
+  }).join("") || '<div class="database-empty">No threshold alerts recorded.</div>';
+  const latestActive = alerts.find(item => !item.resolved_at && !item.acknowledged_at);
+  if (latestActive && state.lastAlertId && latestActive.id > state.lastAlertId) toast("Monitoring alert: " + latestActive.metric + " exceeded its threshold.", true);
+  if (latestActive) state.lastAlertId = Math.max(state.lastAlertId || 0, latestActive.id);
+}
+
+async function loadAppUpdate(force) {
+  $("#app-update-summary").textContent = "Checking repository main…";
+  try {
+    const data = await api("/api/system/app-update" + (force ? "?force=true" : ""));
+    const installed = data.installed_commit && data.installed_commit !== "unknown" ? data.installed_commit.slice(0,7) : "unknown";
+    const latest = data.latest_short || "unavailable";
+    $("#app-update-details").innerHTML = '<div class="setting-row"><span>INSTALLED BUILD</span><strong>' + esc(installed) + '</strong></div><div class="setting-row"><span>LATEST MAIN</span><strong>' + esc(latest) + '</strong></div>' +
+      (data.latest_message ? '<div class="setting-row"><span>LATEST COMMIT</span><strong>' + esc(data.latest_message) + '</strong></div>' : "") +
+      (data.latest_date ? '<div class="setting-row"><span>COMMIT DATE</span><strong>' + esc(new Date(data.latest_date).toLocaleString()) + '</strong></div>' : "");
+    $("#app-update-led").classList.toggle("update-available", data.update_available === true);
+    if (data.update_available === true) $("#app-update-summary").textContent = "A newer NexthiraHome commit is available.";
+    else if (data.error) $("#app-update-summary").textContent = "Update check failed: " + data.error;
+    else if (!data.installed_build_known) $("#app-update-summary").textContent = "Installed build is unknown. Re-run install.sh from a Git clone to register this build.";
+    else $("#app-update-summary").textContent = "NexthiraHome is up to date.";
+    $("#app-update-command").textContent = data.update_available ? "cd /path/to/NexthiraHome\n" + data.update_command : data.update_command;
+    $("#app-update-command").classList.toggle("hidden", !data.update_available);
+  } catch(error) { $("#app-update-summary").textContent = error.message; }
+}
+
 async function loadSystem() {
   const d = await api("/api/system/info");
+  await loadAppUpdate();
   const pretty = (d.os_release.match(/PRETTY_NAME="([^"]+)"/) || [,"Unknown OS"])[1];
   const rows = [["HOSTNAME",d.hostname],["OPERATING SYSTEM",pretty],["KERNEL",d.kernel],["ARCHITECTURE",d.architecture],["PYTHON",d.python],["PACKAGE MANAGER",d.package_manager]];
   $("#system-details").innerHTML = rows.map(r => '<div class="setting-row"><span>' + r[0] + '</span><strong>' + esc(r[1]) + '</strong></div>').join("");
@@ -465,7 +614,7 @@ async function refreshAll() {
     renderNetwork(results[2]); renderServices(results[3].services || []); renderProcesses(results[4].processes || [], "#overview-processes");
   } catch(e) { $("#sidebar-led").classList.add("offline"); toast(e.message, true); }
 }
-const ROUTABLE_PAGES = new Set(["overview","storage","files","services","processes","logs","terminal","databases","users","settings"]);
+const ROUTABLE_PAGES = new Set(["overview","storage","network","monitoring","files","services","processes","logs","terminal","databases","backups","users","settings"]);
 function readRoute() {
   const raw = location.hash.replace(/^#\/?/, "");
   const [pagePart, queryPart] = raw.split("?");
@@ -485,11 +634,14 @@ async function navigate(page, options) {
   state.page = page;
   $$(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.page === page));
   $$(".page-view").forEach(v => v.classList.toggle("active", v.id === "page-" + page));
-  const names = {overview:"Overview",storage:"Storage",files:"File manager",services:"Services",processes:"Processes",logs:"System logs",terminal:"Terminal",databases:"Databases",users:"Users",settings:"System"};
+  const names = {overview:"Overview",storage:"Storage",network:"Network",monitoring:"Monitoring",files:"File manager",services:"Services",processes:"Processes",logs:"System logs",terminal:"Terminal",databases:"Databases",backups:"Backup Center",users:"Users",settings:"System"};
   $("#breadcrumb-current").textContent = names[page] || page;
   $("#sidebar").classList.remove("open");
   try {
     if (page === "storage") await loadStorage();
+    if (page === "network") await loadNetworkDiagnostics();
+    if (page === "monitoring") await loadMonitoring();
+    if (page === "backups") await loadSystemBackups();
     if (page === "files") await loadFiles(options.filePath || state.filePath || "/");
     if (page === "services") await loadServices();
     if (page === "processes") await loadProcesses();
@@ -690,8 +842,73 @@ $("#db-backup-list").addEventListener("click", async event => {
   }
 });
 
+$("#network-refresh").addEventListener("click", () => loadNetworkDiagnostics().catch(error => toast(error.message,true)));
+$("#network-ping-form").addEventListener("submit", event => { event.preventDefault(); runNetworkTest("ping"); });
+$("#network-dns-form").addEventListener("submit", event => { event.preventDefault(); runNetworkTest("dns"); });
+$("#backup-refresh").addEventListener("click", () => loadSystemBackups().catch(error => toast(error.message,true)));
+$("#system-backup-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  try {
+    await api("/api/backups/system/create",{method:"POST",body:{source:$("#system-backup-source").value.trim()}});
+    toast("System backup created."); await loadSystemBackups();
+  } catch(error) { toast(error.message,true); }
+});
+$("#backup-schedule-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  try {
+    await api("/api/backups/system/schedules",{method:"POST",body:{source:$("#backup-schedule-source").value.trim(),interval_hours:Number($("#backup-schedule-interval").value),retention_days:Number($("#backup-schedule-retention").value)}});
+    toast("Backup schedule added."); await loadSystemBackups();
+  } catch(error) { toast(error.message,true); }
+});
+$("#system-restore-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const filename=$("#system-restore-file").value, confirmation=$("#system-restore-confirmation").value.trim(), destination=$("#system-restore-destination").value.trim();
+  if (!filename || confirmation !== filename) { toast("Backup filename confirmation does not match.",true); return; }
+  if (!confirm("Restore archive into " + destination + "? Existing files will not be overwritten.")) return;
+  try {
+    const result=await api("/api/backups/system/restore",{method:"POST",body:{filename:filename,destination:destination,confirmation:confirmation}});
+    toast("Restore completed. " + result.restored_files + " files restored."); $("#system-restore-confirmation").value="";
+  } catch(error) { toast(error.message,true); }
+});
+$("#system-backup-list").addEventListener("click", async event => {
+  const button=event.target.closest("[data-system-backup-download]");
+  if (!button) return;
+  try { await downloadSystemBackup(button.dataset.systemBackupDownload); }
+  catch(error) { toast(error.message,true); }
+});
+$("#backup-schedule-list").addEventListener("click", async event => {
+  const button=event.target.closest("[data-backup-schedule-delete]");
+  if (!button) return;
+  if (!confirm("Remove this scheduled backup? Existing archives will be kept.")) return;
+  try {
+    await api("/api/backups/system/schedules/" + encodeURIComponent(button.dataset.backupScheduleDelete),{method:"DELETE",body:{}});
+    toast("Schedule removed."); await loadSystemBackups();
+  } catch(error) { toast(error.message,true); }
+});
+$("#monitor-refresh").addEventListener("click", () => loadMonitoring().catch(error => toast(error.message,true)));
+$("#monitor-hours").addEventListener("change", () => loadMonitoring().catch(error => toast(error.message,true)));
+$("#monitor-threshold-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const thresholds={cpu:Number($("#threshold-cpu").value),memory:Number($("#threshold-memory").value),disk:Number($("#threshold-disk").value),temperature:Number($("#threshold-temperature").value)};
+  try {
+    await api("/api/monitoring/thresholds",{method:"POST",body:{thresholds}});
+    toast("Monitoring thresholds saved."); await loadMonitoring();
+  } catch(error) { toast(error.message,true); }
+});
+$("#monitor-alert-list").addEventListener("click", async event => {
+  const button=event.target.closest("[data-alert-ack]");
+  if (!button) return;
+  try {
+    await api("/api/monitoring/alerts/" + button.dataset.alertAck + "/acknowledge",{method:"POST",body:{}});
+    await loadMonitoring(); toast("Alert acknowledged.");
+  } catch(error) { toast(error.message,true); }
+});
+$("#app-update-check").addEventListener("click", () => loadAppUpdate(true).catch(error => toast(error.message,true)));
+
 setInterval(() => { $("#clock").textContent = new Date().toLocaleTimeString([], {hour12:false}); }, 1000);
 setInterval(() => { if (state.page === "overview" && !$("#app-view").classList.contains("hidden")) refreshAll(); }, 5000);
+setInterval(() => { if (state.page === "network" && !$("#app-view").classList.contains("hidden")) loadNetworkDiagnostics().catch(error => toast(error.message,true)); }, 5000);
+setInterval(() => { if (state.page === "monitoring" && !$("#app-view").classList.contains("hidden")) loadMonitoring().catch(error => toast(error.message,true)); }, 30000);
 (async function init() { try { await api("/api/session"); showApp(); const route = readRoute(); await navigate(route.page, {updateUrl:false, filePath:route.filePath}); } catch(_) { showLogin(); } })();
 
 $("#file-refresh").addEventListener("click",()=>loadFiles(state.filePath).catch(e=>toast(e.message,true)));
