@@ -12,6 +12,11 @@ A custom, lightweight homelab control panel for Armbian devices such as the HG68
 - User account administration
 - Package updates, reboot, and shutdown controls
 - Cookie-based login with a password generated during installation
+- SMART disk health checks and persistent mounts managed through a guarded /etc/fstab entry
+- System file backups with scheduled runs, retention and safe non-overwriting restore
+- Network diagnostics for ping, DNS resolution, default routes and resolver configuration
+- Persistent 30-second monitoring history, configurable thresholds and alert history
+- NexthiraHome update checker comparing the installed build with the GitHub main branch
 
 ## Install on Armbian / Debian Bookworm
 
@@ -62,3 +67,20 @@ The authenticated dashboard includes a Database page for MariaDB/MySQL-compatibl
 - Database administration uses the host's local administrative socket (MariaDB/MySQL) and the local `postgres` OS account (PostgreSQL). If local administrative access is unavailable, the page reports the engine error instead of storing database administrator passwords in dashboard settings.
 
 Backups are not a substitute for an off-host copy. Copy important backups to separate storage.
+
+
+## Storage health and persistent mounts
+
+Install `smartmontools` (the installer includes it) to inspect SMART health on supported disks. Persistent mount configuration is restricted to mountpoints under `/mnt` and uses UUID-based entries marked as managed by Nexthira Home. The dashboard validates the fstab file before accepting changes.
+
+## System file backup
+
+The Backup Center creates compressed archives under `/var/backups/nexthira-home/system`. Scheduled jobs run while Nexthira Home is running and keep the configured number of days. Restore rejects path traversal, symbolic links and special files, and never overwrites existing paths. Keep a separate off-host copy of important backups.
+
+## Monitoring and network diagnostics
+
+Host metrics are stored in a local SQLite database under `/var/lib/nexthira-home` and sampled every 30 seconds. Alerts are generated on threshold crossings. Network diagnostics run local `ping`, `getent`, and `ip route` commands; they do not change firewall or interface configuration.
+
+## NexthiraHome application update checker
+
+The System page compares the installed source commit (recorded by `install.sh`) with the latest commit on the repository's `main` branch. When an update is available, the dashboard shows the update command. It does not pull code or restart services automatically.
