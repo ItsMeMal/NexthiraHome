@@ -49,9 +49,9 @@ class DatabasePrivilegeTests(unittest.TestCase):
         self.assertIn("GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO %I", sql)
 
     def test_apply_postgresql_privileges_runs_in_selected_database(self):
-        with patch("nexthira_home.database_manager.list_databases", return_value=["app_db"]), \\
-             patch("nexthira_home.database_manager.postgres_query") as query:
-            apply_privileges("postgresql", "app_user", "—", "app_db", "admin")
+        with patch("nexthira_home.database_manager.list_databases", return_value=["app_db"]):
+            with patch("nexthira_home.database_manager.postgres_query") as query:
+                apply_privileges("postgresql", "app_user", "—", "app_db", "admin")
         query.assert_called_once()
         self.assertEqual(query.call_args.kwargs["database"], "app_db")
         sql = query.call_args.args[0]
