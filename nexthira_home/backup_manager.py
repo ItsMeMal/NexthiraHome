@@ -156,7 +156,7 @@ def prune_backups(retention_days: int) -> int:
 def prune_database_backups(retention_days: int) -> int:
     from .database_manager import BACKUP_DIR as DATABASE_BACKUP_DIR
     cutoff = datetime.now(timezone.utc).timestamp() - retention_days * 86400
-    pattern = re.compile(r"^(mariadb|postgresql)__[A-Za-z_][A-Za-z0-9_-]*__[0-9]{8}T[0-9]{6}Z\\.(sql|dump)$")
+    pattern = re.compile(r"^(mariadb|postgresql)__[A-Za-z_][A-Za-z0-9_-]*__[0-9]{8}T[0-9]{6}Z\.(sql|dump)$")
     removed = 0
     if DATABASE_BACKUP_DIR.is_dir():
         for path in DATABASE_BACKUP_DIR.iterdir():
