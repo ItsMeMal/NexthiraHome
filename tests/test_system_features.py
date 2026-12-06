@@ -15,7 +15,7 @@ from nexthira_home.storage_manager import validate_mountpoint
 class StorageFeatureTests(unittest.TestCase):
     def test_mountpoint_must_be_under_mnt(self):
         self.assertEqual(str(validate_mountpoint("/mnt/data/archive")), "/mnt/data/archive")
-        for value in ("/etc", "/mnt/../etc", "/mnt"):
+        for value in ("/etc", "/mnt/../etc", "/mnt", "/mnt/backup folder", "/mnt/storage#bad"):
             with self.subTest(value=value), self.assertRaises(HTTPException):
                 validate_mountpoint(value)
 
