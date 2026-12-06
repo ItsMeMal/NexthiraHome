@@ -142,24 +142,33 @@ def restore_system_backup(filename: Any, destination_raw: Any, confirmation: str
     return {"ok": True, "restored_files": restored, "destination": str(destination)}
 
 
-def prune_backups(retention_days: int) -> int:
+def prune_backups(retention_days: int, source: str | None = None) -> int:
     cutoff = datetime.now(timezone.utc).timestamp() - retention_days * 86400
+    prefix = None
+    if source:
+        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(source).name)[:80] or "backup"
+        prefix = safe_name + "__"
     removed = 0
     if BACKUP_DIR.is_dir():
         for path in BACKUP_DIR.glob("*.tar.gz"):
+            if prefix and not path.name.startswith(prefix):
+                continue
             if not path.is_symlink() and path.is_file() and path.stat().st_mtime < cutoff:
                 path.unlink()
                 removed += 1
     return removed
 
 
-def prune_database_backups(retention_days: int) -> int:
+def prune_database_backups(retention_days: int, engine: str | None = None, database: str | None = None) -> int:
     from .database_manager import BACKUP_DIR as DATABASE_BACKUP_DIR
     cutoff = datetime.now(timezone.utc).timestamp() - retention_days * 86400
     pattern = re.compile(r"^(mariadb|postgresql)__[A-Za-z_][A-Za-z0-9_-]*__[0-9]{8}T[0-9]{6}Z\.(sql|dump)$")
+    prefix = f"{engine}__{database}__" if engine and database else None
     removed = 0
     if DATABASE_BACKUP_DIR.is_dir():
         for path in DATABASE_BACKUP_DIR.iterdir():
+            if prefix and not path.name.startswith(prefix):
+                continue
             if pattern.fullmatch(path.name) and not path.is_symlink() and path.is_file() and path.stat().st_mtime < cutoff:
                 path.unlink()
                 removed += 1
@@ -209,10 +218,10 @@ async def scheduler_loop() -> None:
                     if item.get("type", "files") == "database":
                         from .database_manager import create_backup
                         await asyncio.to_thread(create_backup, str(item["engine"]), str(item["database"]))
-                        await asyncio.to_thread(prune_database_backups, retention)
+                        await asyncio.to_thread(prune_database_backups, retention, str(item["engine"]), str(item["database"]))
                     else:
                         await asyncio.to_thread(create_system_backup, str(item["source"]))
-                        await asyncio.to_thread(prune_backups, retention)
+                        await asyncio.to_thread(prune_backups, retention, str(item["source"]))
                     item["last_error"] = None
                 except Exception as exc:
                     item["last_error"] = str(exc)[:500]
