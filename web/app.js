@@ -1,6 +1,6 @@
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
-const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null };
+const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null };
 
 function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
 function bytes(v) {
@@ -646,7 +646,7 @@ async function refreshAll() {
     renderNetwork(results[2]); renderServices(results[3].services || []); renderProcesses(results[4].processes || [], "#overview-processes");
   } catch(e) { $("#sidebar-led").classList.add("offline"); toast(e.message, true); }
 }
-const ROUTABLE_PAGES = new Set(["overview","storage","network","monitoring","files","services","processes","logs","terminal","databases","backups","users","settings"]);
+const ROUTABLE_PAGES = new Set(["overview","storage","network","monitoring","files","services","processes","logs","terminal","apps","databases","backups","users","settings"]);
 function readRoute() {
   const raw = location.hash.replace(/^#\/?/, "");
   const [pagePart, queryPart] = raw.split("?");
@@ -654,6 +654,173 @@ function readRoute() {
   const params = new URLSearchParams(queryPart || "");
   return { page, filePath: page === "files" ? (params.get("path") || "/") : null };
 }
+function renderAppStore(data) {
+  state.appStoreData = data;
+  const runtime = data.runtime || {};
+  const ready = runtime.installed && runtime.running;
+  const badge = $("#app-runtime-badge");
+  badge.className = "app-runtime-badge " + (ready ? "good" : runtime.installed ? "warning" : "muted");
+  badge.textContent = ready ? "READY" : runtime.installed ? "STOPPED" : "NOT INSTALLED";
+  if (!runtime.installed) {
+    $("#app-runtime-summary").textContent = "Docker Engine is not installed. The App Store uses Docker only for catalog apps; NexthiraHome itself does not depend on it.";
+  } else if (!runtime.running) {
+    $("#app-runtime-summary").textContent = "Docker is installed but the daemon is unavailable. " + (runtime.error || "Start the Docker service to install and manage apps.");
+  } else {
+    $("#app-runtime-summary").textContent = "Docker Engine " + (runtime.version || "") + " is running on " + (runtime.architecture || "this device") + ".";
+  }
+  const runtimeAction = $("#app-runtime-action");
+  runtimeAction.classList.toggle("hidden", Boolean(ready));
+  runtimeAction.dataset.runtimeAction = runtime.installed ? "start" : "install";
+  runtimeAction.textContent = runtime.installed ? "Start Docker Engine" : "Install Docker Engine";
+
+  const catalog = data.catalog || [];
+  $("#app-catalog-count").textContent = catalog.length + " APPS";
+  $("#app-catalog-grid").innerHTML = catalog.map(app => {
+    const status = app.installed ? "INSTALLED" : app.compatible ? "AVAILABLE" : "UNSUPPORTED";
+    const tone = app.installed ? "installed" : app.compatible ? "available" : "unsupported";
+    const ports = (app.ports || []).map(port => esc(port.label) + " · " + esc(port.host)).join(" / ");
+    const disabled = !ready || !app.compatible || app.installed;
+    const note = !app.compatible ? app.reason : app.installed ? "Already installed on this device." : (app.resource_level === "heavy" ? "Higher resource use · better suited to a device with more memory." : "Suitable for a small home server.");
+    return '<article class="app-card">' +
+      '<div class="app-card-top"><span class="app-card-icon">' + esc(app.icon || "📦") + '</span><span class="app-card-status ' + tone + '">' + status + '</span></div>' +
+      '<div class="app-card-title"><h3>' + esc(app.name) + '</h3><span>' + esc(app.category) + '</span></div>' +
+      '<p class="app-card-description">' + esc(app.description) + '</p>' +
+      '<div class="app-card-meta"><span>IMAGE</span><code>' + esc(app.image) + '</code></div>' +
+      '<div class="app-card-meta"><span>PORTS</span><small>' + ports + '</small></div>' +
+      '<div class="app-card-foot"><small>' + esc(note) + '</small><button class="button button-primary button-small" data-app-install="' + esc(app.id) + '"' + (disabled ? " disabled" : "") + '>' + (app.installed ? "Installed" : "Install") + '</button></div>' +
+    '</article>';
+  }).join("") || '<div class="database-empty">No apps are available in the catalog.</div>';
+
+  const installed = data.installed || [];
+  $("#app-installed-count").textContent = installed.length + " INSTALLED";
+  $("#app-installed-list").innerHTML = installed.map(app => {
+    const running = app.state === "running";
+    const portText = app.primary_port ? "Web UI · " + app.primary_port : "No published web port";
+    const access = app.primary_port ? '<a class="button button-quiet button-small" href="' + esc(location.protocol + "//" + location.hostname + ":" + app.primary_port) + '" target="_blank" rel="noopener">Open</a>' : "";
+    return '<div class="app-installed-row">' +
+      '<span class="app-card-icon compact">' + esc((catalog.find(item => item.id === app.id) || {}).icon || "📦") + '</span>' +
+      '<div class="app-installed-main"><strong>' + esc(app.name) + '</strong><small>' + esc(app.image) + ' · ' + esc(portText) + '</small><span class="app-installed-state ' + (running ? "running" : "stopped") + '">' + esc(app.status || app.state) + '</span></div>' +
+      '<div class="app-installed-actions">' + access +
+      '<button class="button button-quiet button-small" data-app-action="' + (running ? "stop" : "start") + '" data-app-id="' + esc(app.id) + '">' + (running ? "Stop" : "Start") + '</button>' +
+      '<button class="button button-quiet button-small" data-app-action="restart" data-app-id="' + esc(app.id) + '">Restart</button>' +
+      '<button class="button button-quiet button-small" data-app-logs="' + esc(app.id) + '">Logs</button>' +
+      '<button class="button button-danger button-small" data-app-uninstall="' + esc(app.id) + '">Uninstall</button></div></div>';
+  }).join("") || '<div class="database-empty">No catalog apps installed yet.</div>';
+
+  const operation = data.operation;
+  const operationPanel = $("#app-operation-panel");
+  operationPanel.classList.toggle("hidden", !operation);
+  if (operation) {
+    const app = catalog.find(item => item.id === operation.app_id);
+    $("#app-operation-title").textContent = operation.type === "runtime-install" ? "Installing Docker Engine" : operation.type === "runtime-start" ? "Starting Docker Engine" : (app ? app.name : "App Store") + " · " + operation.type;
+    $("#app-operation-status").className = "app-runtime-badge " + (operation.status === "running" ? "warning" : operation.status === "completed" ? "good" : "error");
+    $("#app-operation-status").textContent = String(operation.status || "unknown").toUpperCase();
+    $("#app-operation-message").textContent = operation.message || "Working…";
+    $("#app-operation-output").textContent = operation.output || "Waiting for command output…";
+  }
+}
+
+async function loadAppStore() {
+  if (state.appStorePollTimer) { clearTimeout(state.appStorePollTimer); state.appStorePollTimer = null; }
+  const data = await api("/api/apps");
+  renderAppStore(data);
+  if (data.operation && data.operation.status === "running" && state.page === "apps") {
+    state.appStorePollTimer = setTimeout(() => loadAppStore().catch(error => toast(error.message, true)), 2200);
+  }
+}
+
+function openAppInstall(appId) {
+  const data = state.appStoreData;
+  const app = data && (data.catalog || []).find(item => item.id === appId);
+  if (!app || !app.compatible || app.installed) return;
+  state.appInstallTarget = appId;
+  $("#app-install-title").textContent = "Install " + app.name;
+  $("#app-install-description").textContent = app.description;
+  $("#app-install-port").value = app.default_port;
+  $("#app-install-media").value = "";
+  $("#app-install-media-row").classList.toggle("hidden", !app.media_mount);
+  $("#app-install-storage-note").textContent = app.storage_note + ". Uninstalling the container keeps this data directory.";
+  const locations = data.locations || [];
+  $("#app-install-location").innerHTML = locations.map(item => '<option value="' + esc(item.id) + '">' + esc(item.label) + ' · ' + bytes(item.free_bytes) + ' free</option>').join("");
+  if (!locations.length) {
+    toast("No writable application storage location was found.", true);
+    return;
+  }
+  $("#app-install-modal").classList.remove("hidden");
+}
+
+async function submitAppInstall(event) {
+  event.preventDefault();
+  if (!state.appInstallTarget) return;
+  const appId = state.appInstallTarget;
+  const button = $("#app-install-submit");
+  button.disabled = true;
+  try {
+    await api("/api/apps/" + encodeURIComponent(appId) + "/install", {
+      method:"POST",
+      body:{
+        location:$("#app-install-location").value,
+        port:Number($("#app-install-port").value),
+        media_path:$("#app-install-media").value.trim()
+      }
+    });
+    $("#app-install-modal").classList.add("hidden");
+    state.appInstallTarget = null;
+    toast("Installation started. You can follow its output below.");
+    await loadAppStore();
+  } catch(error) { toast(error.message, true); }
+  finally { button.disabled = false; }
+}
+
+async function handleInstalledAppClick(event) {
+  const action = event.target.closest("[data-app-action]");
+  const uninstall = event.target.closest("[data-app-uninstall]");
+  const logs = event.target.closest("[data-app-logs]");
+  if (action) {
+    const appId = action.dataset.appId;
+    try {
+      await api("/api/apps/" + encodeURIComponent(appId) + "/action", {method:"POST",body:{action:action.dataset.appAction}});
+      toast(action.dataset.appAction + " requested for " + appId + ".");
+      await loadAppStore();
+    } catch(error) { toast(error.message, true); }
+    return;
+  }
+  if (uninstall) {
+    const appId = uninstall.dataset.appUninstall;
+    if (!confirm("Uninstall " + appId + "? The container will be removed, but its app data will be kept.")) return;
+    try {
+      await api("/api/apps/" + encodeURIComponent(appId), {method:"DELETE",body:{}});
+      toast("Uninstall started. App data has been preserved.");
+      await loadAppStore();
+    } catch(error) { toast(error.message, true); }
+    return;
+  }
+  if (logs) {
+    const appId = logs.dataset.appLogs;
+    try {
+      const data = await api("/api/apps/" + encodeURIComponent(appId) + "/logs");
+      $("#app-logs-title").textContent = (APP_NAME_FOR_ID(appId)) + " · Logs";
+      $("#app-logs-output").textContent = data.output || "No log output.";
+      $("#app-logs-modal").classList.remove("hidden");
+    } catch(error) { toast(error.message, true); }
+  }
+}
+
+function APP_NAME_FOR_ID(appId) {
+  const app = state.appStoreData && (state.appStoreData.catalog || []).find(item => item.id === appId);
+  return app ? app.name : appId;
+}
+
+async function appRuntimeAction() {
+  const action = $("#app-runtime-action").dataset.runtimeAction;
+  if (action === "install" && !confirm("Install Docker Engine using the system APT repository? This will download and install the Docker package.")) return;
+  try {
+    await api("/api/apps/runtime/" + action, {method:"POST",body:{}});
+    toast(action === "install" ? "Docker Engine installation started." : "Docker Engine start requested.");
+    await loadAppStore();
+  } catch(error) { toast(error.message, true); }
+}
+
 async function navigate(page, options) {
   options = options || {};
   if (!ROUTABLE_PAGES.has(page) || !$("#page-" + page)) page = "overview";
@@ -666,7 +833,7 @@ async function navigate(page, options) {
   state.page = page;
   $$(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.page === page));
   $$(".page-view").forEach(v => v.classList.toggle("active", v.id === "page-" + page));
-  const names = {overview:"Overview",storage:"Storage",network:"Network",monitoring:"Monitoring",files:"File manager",services:"Services",processes:"Processes",logs:"System logs",terminal:"Terminal",databases:"Databases",backups:"Backup Center",users:"Users",settings:"System"};
+  const names = {overview:"Overview",storage:"Storage",network:"Network",monitoring:"Monitoring",files:"File manager",services:"Services",processes:"Processes",logs:"System logs",terminal:"Terminal",apps:"App Store",databases:"Databases",backups:"Backup Center",users:"Users",settings:"System"};
   $("#breadcrumb-current").textContent = names[page] || page;
   $("#sidebar").classList.remove("open");
   try {
@@ -682,6 +849,7 @@ async function navigate(page, options) {
     if (page === "databases") await loadDatabases();
     if (page === "settings") { await loadSystem(); await pollUpdate(); }
     if (page === "terminal") connectTerminal();
+    if (page === "apps") await loadAppStore();
   } catch(e) { toast(e.message, true); }
 }
 async function power(action) {
@@ -949,6 +1117,17 @@ $("#monitor-alert-list").addEventListener("click", async event => {
   } catch(error) { toast(error.message,true); }
 });
 $("#app-update-check").addEventListener("click", () => loadAppUpdate(true).catch(error => toast(error.message,true)));
+$("#app-store-refresh").addEventListener("click", () => loadAppStore().catch(error => toast(error.message,true)));
+$("#app-runtime-action").addEventListener("click", appRuntimeAction);
+$("#app-install-form").addEventListener("submit", submitAppInstall);
+$("#app-install-close").addEventListener("click", () => { $("#app-install-modal").classList.add("hidden"); state.appInstallTarget = null; });
+$("#app-install-cancel").addEventListener("click", () => { $("#app-install-modal").classList.add("hidden"); state.appInstallTarget = null; });
+$("#app-install-modal").addEventListener("click", event => { if (event.target === $("#app-install-modal")) { $("#app-install-modal").classList.add("hidden"); state.appInstallTarget = null; } });
+$("#app-catalog-grid").addEventListener("click", event => { const button = event.target.closest("[data-app-install]"); if (button) openAppInstall(button.dataset.appInstall); });
+$("#app-installed-list").addEventListener("click", handleInstalledAppClick);
+$("#app-logs-close").addEventListener("click", () => $("#app-logs-modal").classList.add("hidden"));
+$("#app-logs-modal").addEventListener("click", event => { if (event.target === $("#app-logs-modal")) $("#app-logs-modal").classList.add("hidden"); });
+
 
 setInterval(() => { $("#clock").textContent = new Date().toLocaleTimeString([], {hour12:false}); }, 1000);
 setInterval(() => { if (state.page === "overview" && !$("#app-view").classList.contains("hidden")) refreshAll(); }, 5000);
