@@ -34,6 +34,7 @@ APP_CATALOG: dict[str, dict[str, Any]] = {
         "environment": [],
         "media_mount": False,
         "storage_note": "Application database and settings",
+        "security_note": "The Web UI is published over HTTP. Keep it on a trusted home network; use HTTPS before connecting Bitwarden clients or exposing it beyond your LAN.",
     },
     "vaultwarden": {
         "name": "Vaultwarden",
@@ -49,6 +50,7 @@ APP_CATALOG: dict[str, dict[str, Any]] = {
         "environment": [],
         "media_mount": False,
         "storage_note": "Vault database and attachments",
+        "security_note": "A password manager should use HTTPS. This catalog does not configure TLS, so do not expose this HTTP endpoint to untrusted networks.",
     },
     "syncthing": {
         "name": "Syncthing",
@@ -69,6 +71,7 @@ APP_CATALOG: dict[str, dict[str, Any]] = {
         "environment": [],
         "media_mount": False,
         "storage_note": "Syncthing configuration and synchronized folders",
+        "security_note": "Set a GUI username and password in Syncthing before allowing access from devices you do not fully trust.",
     },
     "jellyfin": {
         "name": "Jellyfin",
@@ -103,6 +106,7 @@ APP_CATALOG: dict[str, dict[str, Any]] = {
         "environment": ["PUID=1000", "PGID=1000", "TZ=Etc/UTC", "WEBUI_PORT=8080", "TORRENTING_PORT=6881"],
         "media_mount": False,
         "storage_note": "Settings and download directory",
+        "security_note": "Change the Web UI password after first login and keep the interface on a trusted network.",
     },
 }
 
