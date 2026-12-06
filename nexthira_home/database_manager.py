@@ -139,7 +139,13 @@ def mysql_dump_binary() -> str | None:
 
 
 def postgres_service() -> str:
-    return "postgresql.service"
+    try:
+        config, _hba = postgres_config_paths()
+        version = config.parent.parent.name
+        cluster = config.parent.name
+        return f"postgresql@{version}-{cluster}.service"
+    except (HTTPException, DatabaseCommandError, OSError):
+        return "postgresql.service"
 
 
 def mysql_query(sql: str, timeout: int = 30) -> str:
@@ -155,7 +161,7 @@ def mysql_query(sql: str, timeout: int = 30) -> str:
 
 def postgres_query(sql: str, database: str = "postgres", timeout: int = 30) -> str:
     result = run_command(
-        ["runuser", "-u", "postgres", "--", "psql", "-X", "-q", "-A", "-t", "-F", "\t", "-v", "ON_ERROR_STOP=1", "-d", database],
+        ["runuser", "-u", "postgres", "--", "psql", "-X", "-q", "-A", "-t", "-F", "\t", "-v", "ON_ERROR_STOP=1", "-p", str(postgres_port()), "-d", database],
         input_text=sql,
         timeout=timeout,
     )
@@ -246,7 +252,11 @@ def atomic_write(path: Path, content: str, mode: int = 0o644) -> None:
 
 
 def mysql_remote_config_path() -> Path:
-    for directory in (Path("/etc/mysql/mariadb.conf.d"), Path("/etc/mysql/mysql.conf.d")):
+    mariadb_dir = Path("/etc/mysql/mariadb.conf.d")
+    mysql_dir = Path("/etc/mysql/mysql.conf.d")
+    preferred = mariadb_dir if service_exists("mariadb.service") else mysql_dir
+    fallback = mysql_dir if preferred == mariadb_dir else mariadb_dir
+    for directory in (preferred, fallback):
         if directory.is_dir():
             return directory / "99-nexthira-home-remote.cnf"
     raise HTTPException(400, "Could not locate the MySQL/MariaDB server configuration directory.")
@@ -270,6 +280,28 @@ def postgres_config_paths() -> tuple[Path, Path]:
         if hba.is_file():
             return config, hba
     raise HTTPException(400, "No PostgreSQL cluster configuration was found under /etc/postgresql.")
+
+
+def postgres_port() -> int:
+    try:
+        clusters = run_command(["pg_lsclusters", "--no-header"], timeout=10)
+    except DatabaseCommandError:
+        clusters = None
+    if clusters and clusters.returncode == 0:
+        for line in clusters.stdout.splitlines():
+            fields = line.split()
+            if len(fields) >= 4 and fields[3] == "online":
+                try:
+                    return int(fields[2])
+                except ValueError:
+                    continue
+    config, _hba = postgres_config_paths()
+    config_text = config.read_text(encoding="utf-8", errors="replace")
+    managed = re.search(re.escape(MANAGED_START) + r".*?^\s*port\s*=\s*(\d+)", config_text, flags=re.DOTALL | re.MULTILINE)
+    if managed:
+        return int(managed.group(1))
+    configured = re.findall(r"(?m)^\s*port\s*=\s*(\d+)", config_text)
+    return int(configured[-1]) if configured else 5432
 
 
 def remote_state(engine: str) -> dict[str, Any]:
@@ -334,7 +366,7 @@ def create_backup(engine: str, database: str) -> dict[str, Any]:
             raise HTTPException(503, "mariadb-dump or mysqldump is not installed.")
         args = [binary, "--protocol=socket", "--single-transaction", "--quick", "--routines", "--triggers", "--events", database]
     else:
-        args = ["runuser", "-u", "postgres", "--", "pg_dump", "--format=custom", "--no-owner", "--dbname", database]
+        args = ["runuser", "-u", "postgres", "--", "pg_dump", "--format=custom", "--no-owner", "--port", str(postgres_port()), "--dbname", database]
     try:
         with target.open("xb") as output:
             result = subprocess.run(args, stdout=output, stderr=subprocess.PIPE, text=True, timeout=3600, check=False)
@@ -372,7 +404,7 @@ def restore_backup(engine: str, filename: Any, database: str, confirmation: str)
             with path.open("r", encoding="utf-8", errors="replace") as source:
                 result = subprocess.run([binary, "--protocol=socket", "--database", database], stdin=source, capture_output=True, text=True, timeout=3600, check=False)
         else:
-            result = subprocess.run(["runuser", "-u", "postgres", "--", "pg_restore", "--clean", "--if-exists", "--no-owner", "--exit-on-error", "--dbname", database, str(path)], capture_output=True, text=True, timeout=3600, check=False)
+            result = subprocess.run(["runuser", "-u", "postgres", "--", "pg_restore", "--clean", "--if-exists", "--no-owner", "--exit-on-error", "--port", str(postgres_port()), "--dbname", database, str(path)], capture_output=True, text=True, timeout=3600, check=False)
     except subprocess.TimeoutExpired:
         raise HTTPException(504, "Database restore timed out.")
     if result.returncode:
