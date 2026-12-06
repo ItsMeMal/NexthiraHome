@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from fastapi import HTTPException
 
@@ -15,6 +16,7 @@ from nexthira_home.database_manager import (
     validate_password,
     validate_port,
     protect_system_user,
+    create_database,
 )
 
 
@@ -80,6 +82,14 @@ class DatabaseInputValidationTests(unittest.TestCase):
         for value in ("0", "80", "65536", "not-a-port"):
             with self.subTest(value=value), self.assertRaises(HTTPException):
                 validate_port(value, 5432)
+
+
+    def test_postgresql_database_uses_template0_for_utf8(self):
+        with patch("nexthira_home.database_manager.postgres_query") as query:
+            create_database("postgresql", "app_db")
+        query.assert_called_once_with(
+            'CREATE DATABASE "app_db" WITH TEMPLATE template0 ENCODING \'UTF8\';'
+        )
 
     def test_managed_config_block_can_be_replaced_and_removed(self):
         start = "# BEGIN NEXTHIRA HOME MANAGED REMOTE ACCESS"
