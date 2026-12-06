@@ -754,6 +754,20 @@ async def terminal(websocket: WebSocket):
 from .database_manager import DatabaseCommandError, build_database_router
 app.include_router(build_database_router(require_auth, require_post_origin, json_body))
 
+from .storage_manager import build_storage_router
+from .backup_manager import build_backup_router, register_backup_scheduler
+from .network_diagnostics import build_network_router
+from .monitoring import build_monitoring_router, register_monitor
+from .app_updates import build_update_router
+
+app.include_router(build_storage_router(require_auth, require_post_origin, json_body))
+app.include_router(build_backup_router(require_auth, require_post_origin, json_body))
+app.include_router(build_network_router(require_auth, require_post_origin, json_body))
+app.include_router(build_monitoring_router(require_auth, require_post_origin, json_body))
+app.include_router(build_update_router(require_auth))
+register_backup_scheduler(app)
+register_monitor(app)
+
 
 @app.exception_handler(DatabaseCommandError)
 async def database_command_error(request: Request, exc: DatabaseCommandError):
