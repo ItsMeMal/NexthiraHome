@@ -835,7 +835,7 @@ async function navigate(page, options) {
   const mainArea = $(".main-area");
   if (mainArea) mainArea.classList.toggle("terminal-mode", page === "terminal");
   if (page === "terminal") window.scrollTo(0, 0);
-  $(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.page === page));
+  $$(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.page === page));
   $$(".page-view").forEach(v => v.classList.toggle("active", v.id === "page-" + page));
   const names = {overview:"Overview",storage:"Storage",network:"Network",monitoring:"Monitoring",files:"File manager",services:"Services",processes:"Processes",logs:"System logs",terminal:"Terminal",apps:"App Store",databases:"Databases",backups:"Backup Center",users:"Users",settings:"System"};
   $("#breadcrumb-current").textContent = names[page] || page;
