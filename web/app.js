@@ -210,7 +210,7 @@ function initTerminal() {
     cursorBlink: true,
     convertEol: false,
     scrollback: 5000,
-    fontSize: 12,
+    fontSize: 14,
     lineHeight: 1.35,
     fontFamily: '"Cascadia Code", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
     theme: {
