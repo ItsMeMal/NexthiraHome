@@ -832,7 +832,10 @@ async function navigate(page, options) {
     if (location.hash !== route) history.pushState(null, "", route);
   }
   state.page = page;
-  $$(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.page === page));
+  const mainArea = $(".main-area");
+  if (mainArea) mainArea.classList.toggle("terminal-mode", page === "terminal");
+  if (page === "terminal") window.scrollTo(0, 0);
+  $(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.page === page));
   $$(".page-view").forEach(v => v.classList.toggle("active", v.id === "page-" + page));
   const names = {overview:"Overview",storage:"Storage",network:"Network",monitoring:"Monitoring",files:"File manager",services:"Services",processes:"Processes",logs:"System logs",terminal:"Terminal",apps:"App Store",databases:"Databases",backups:"Backup Center",users:"Users",settings:"System"};
   $("#breadcrumb-current").textContent = names[page] || page;
@@ -849,7 +852,10 @@ async function navigate(page, options) {
     if (page === "users") await loadUsers();
     if (page === "databases") await loadDatabases();
     if (page === "settings") { await loadSystem(); await pollUpdate(); }
-    if (page === "terminal") connectTerminal();
+    if (page === "terminal") {
+      connectTerminal();
+      requestAnimationFrame(fitTerminal);
+    }
     if (page === "apps") await loadAppStore();
   } catch(e) { toast(e.message, true); }
 }
