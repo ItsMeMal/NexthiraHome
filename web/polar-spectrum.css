@@ -1027,3 +1027,35 @@ select {
   }
 }
 
+
+
+/* Give the terminal priority over decorative page chrome. */
+.main-area.terminal-mode .content-area {
+  padding-top: 16px;
+  padding-bottom: 14px;
+}
+.main-area.terminal-mode #page-terminal .page-heading {
+  margin-bottom: 10px;
+}
+.main-area.terminal-mode #page-terminal .page-heading h1 {
+  font-size: 27px;
+}
+.main-area.terminal-mode #page-terminal .page-heading p {
+  margin-top: 4px;
+}
+.main-area.terminal-mode #page-terminal .terminal-output {
+  min-height: 0;
+  padding: 12px 16px;
+}
+.main-area.terminal-mode .app-footer {
+  display: none;
+}
+@media (max-width: 790px) {
+  .main-area.terminal-mode .content-area {
+    padding-top: 12px;
+    padding-bottom: 10px;
+  }
+  .main-area.terminal-mode #page-terminal .terminal-output {
+    padding: 9px 10px;
+  }
+}
