@@ -944,3 +944,86 @@ select {
   border-radius:0 7px 7px 0; background:rgba(244,204,134,.055);
   font-size:8px; line-height:1.6;
 }
+
+/* Terminal viewport: keep the shell header, xterm viewport and status row inside the screen. */
+.main-area.terminal-mode {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+.main-area.terminal-mode .content-area {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.main-area.terminal-mode #page-terminal.active {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.main-area.terminal-mode #page-terminal .page-heading {
+  flex: 0 0 auto;
+  margin-bottom: clamp(12px, 2vh, 20px);
+}
+.main-area.terminal-mode #page-terminal .terminal-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.main-area.terminal-mode #page-terminal .terminal-top,
+.main-area.terminal-mode #page-terminal .terminal-foot,
+.main-area.terminal-mode #page-terminal .terminal-note {
+  flex: 0 0 auto;
+}
+.main-area.terminal-mode #page-terminal .terminal-output {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 180px;
+  overflow: hidden;
+  padding: 10px 14px;
+}
+.main-area.terminal-mode .app-footer {
+  flex: 0 0 auto;
+  margin-top: 0;
+}
+
+@media (max-width: 790px) {
+  .main-area.terminal-mode .content-area {
+    padding: 18px 15px 16px;
+  }
+  .main-area.terminal-mode #page-terminal .page-heading {
+    margin-bottom: 12px;
+  }
+  .main-area.terminal-mode #page-terminal .terminal-output {
+    min-height: 140px;
+    padding: 9px 10px;
+  }
+  .main-area.terminal-mode .app-footer {
+    margin-inline: 15px;
+    padding-block: 8px;
+  }
+}
+
+@media (max-height: 650px) {
+  .main-area.terminal-mode #page-terminal .page-heading {
+    margin-bottom: 10px;
+  }
+  .main-area.terminal-mode #page-terminal .page-heading .eyebrow {
+    display: none;
+  }
+  .main-area.terminal-mode #page-terminal .page-heading h1 {
+    font-size: 25px;
+  }
+  .main-area.terminal-mode #page-terminal .page-heading p {
+    margin-top: 3px;
+  }
+  .main-area.terminal-mode #page-terminal .terminal-note {
+    margin-top: 8px;
+  }
+}
+
