@@ -634,9 +634,50 @@ async function loadAppUpdate(force) {
 async function loadSystem() {
   const d = await api("/api/system/info");
   await loadAppUpdate();
-  const pretty = (d.os_release.match(/PRETTY_NAME="([^"]+)"/) || [,"Unknown OS"])[1];
-  const rows = [["HOSTNAME",d.hostname],["OPERATING SYSTEM",pretty],["KERNEL",d.kernel],["ARCHITECTURE",d.architecture],["PYTHON",d.python],["PACKAGE MANAGER",d.package_manager]];
+  const p = d.platform || {};
+  const pretty = p.os_name || (d.os_release.match(/PRETTY_NAME="([^"]+)"/) || [,"Unknown OS"])[1];
+  const rows = [
+    ["HOSTNAME",d.hostname],["OPERATING SYSTEM",pretty],["OS FAMILY",p.os_family || "unknown"],
+    ["RUNTIME MODE",p.mode || "unknown"],["KERNEL",d.kernel],["ARCHITECTURE",d.architecture],
+    ["PYTHON",d.python],["PACKAGE MANAGER",d.package_manager],["INIT SYSTEM",p.init_system || "none"],
+    ["PRIVILEGE",p.is_root ? "Root" : "Unprivileged"]
+  ];
   $("#system-details").innerHTML = rows.map(r => '<div class="setting-row"><span>' + r[0] + '</span><strong>' + esc(r[1]) + '</strong></div>').join("");
+  const names = {
+    system_metrics:"Host metrics",terminal:"Web terminal",package_updates:"OS package updates",
+    service_management:"Service management",system_logs:"System logs",user_management:"Linux users",
+    storage_management:"Disk and mount controls",smart_health:"SMART health",database_management:"Database manager",
+    app_store:"Docker App Store",power_management:"Host power controls",network_diagnostics:"Network diagnostics",
+    backup_restore:"Backup and restore"
+  };
+  const capabilities = p.capabilities || {};
+  $("#platform-capabilities").innerHTML = '<div class="capability-heading">DETECTED FEATURE SUPPORT · ' + esc(String(p.mode || "unknown").toUpperCase()) + '</div>' +
+    Object.entries(names).map(([key,label]) => {
+      const capability = capabilities[key] || {};
+      const available = capability.supported === true;
+      return '<div class="platform-capability"><span><strong>' + label + '</strong><small>' + esc(capability.reason || "Capability was not reported by this OS adapter.") + '</small></span><b class="' + (available ? 'capability-supported' : 'capability-unavailable') + '">' + (available ? 'AVAILABLE' : 'UNAVAILABLE') + '</b></div>';
+    }).join("");
+  const gatedPages = {
+    storage:"storage_management",services:"service_management",logs:"system_logs",
+    apps:"app_store",databases:"database_management",users:"user_management"
+  };
+  Object.entries(gatedPages).forEach(([page,key]) => {
+    const item = document.querySelector('.nav-item[data-page="' + page + '"]');
+    if (item) item.classList.toggle("hidden", !(capabilities[key] && capabilities[key].supported));
+  });
+  const packageCapability = capabilities.package_updates || {};
+  $("#run-update").disabled = packageCapability.supported !== true;
+  $("#package-update-description").textContent = packageCapability.supported
+    ? "NexthiraHome detected " + (p.package_manager || "a package manager") + " and will use it for system updates."
+    : (packageCapability.reason || "System package updates are unavailable in this environment.");
+  const powerCapability = capabilities.power_management || {};
+  document.querySelectorAll("[data-power]").forEach(button => { button.disabled = powerCapability.supported !== true; });
+  $("#power-description").textContent = powerCapability.supported
+    ? "Power actions are handled by " + (p.init_system || "the detected init system") + "."
+    : (powerCapability.reason || "Host restart and shutdown are not available in this environment.");
+  const userCapability = capabilities.user_management || {};
+  const addUser = $("#add-user-open");
+  if (addUser) addUser.disabled = userCapability.supported !== true;
   $("#kernel-value").textContent = d.kernel; $("#footer-kernel").textContent = d.kernel; $("#terminal-host").textContent = d.hostname; $("#host-platform").textContent = pretty;
 }
 async function refreshAll() {
