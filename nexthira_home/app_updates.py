@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shlex
 import time
 import urllib.error
 import urllib.request
@@ -24,6 +25,14 @@ def installed_build() -> dict[str, Any]:
     except (OSError, json.JSONDecodeError):
         pass
     return {"commit": "unknown", "installed_at": None}
+
+def update_command() -> str:
+    source_dir = os.environ.get("NEXTHIRA_SOURCE_DIR")
+    prefix = os.environ.get("PREFIX", "")
+    if source_dir and "/com.termux/" in prefix:
+        installer = str(Path(source_dir) / "install.sh")
+        return f"git -C {shlex.quote(source_dir)} pull --ff-only origin main && bash {shlex.quote(installer)}"
+    return "git pull origin main && sudo bash install.sh"
 
 
 def check_remote_update(force: bool = False) -> dict[str, Any]:
@@ -54,7 +63,7 @@ def check_remote_update(force: bool = False) -> dict[str, Any]:
             "installed_build_known": installed.get("commit") not in {None, "", "unknown"},
             "checked_at": now,
             "error": None,
-            "update_command": "git pull origin main && sudo bash install.sh",
+            "update_command": update_command(),
         }
     except (OSError, urllib.error.URLError, TimeoutError, ValueError, KeyError) as exc:
         result = {
