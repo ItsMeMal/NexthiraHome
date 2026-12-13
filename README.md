@@ -19,41 +19,59 @@ A custom, lightweight homelab control panel for Armbian devices such as the HG68
 - NexthiraHome update checker comparing the installed build with the GitHub main branch
 - Curated App Store for selected ARM64/AMD64 container apps, with install, lifecycle controls, logs, and persistent app data
 
-## Install on Armbian / Debian Bookworm
+## OS-aware installation
+
+The installer detects the OS family, package manager, init system, architecture and available host commands. Supported package manager paths are APT (Debian, Ubuntu, Armbian), DNF (Fedora / RHEL-family), Pacman (Arch-family), APK (Alpine), and pkg (Android / Termux).
+
+### Linux
 
     git clone https://github.com/ItsMeMal/NexthiraHome.git
     cd NexthiraHome
     sudo bash install.sh
 
-The installer creates a random administrator password and prints it once. Save it. The dashboard listens on port 8787 by default.
+Linux installation requires root because host administration features manage services, users, disks and power controls. Service startup uses systemd or OpenRC when active; unsupported init environments receive a manual run command.
 
-Open http://SERVER-IP:8787 from your LAN. For remote access, use Tailscale; do not expose port 8787 directly to the public internet. A convenient private HTTPS endpoint is:
+### Android / Termux
 
-    sudo tailscale serve --bg 443 http://127.0.0.1:8787
+    pkg install git
+    git clone https://github.com/ItsMeMal/NexthiraHome.git
+    cd NexthiraHome
+    bash install.sh
 
-Then open the HTTPS device name shown by tailscale serve status.
+After installation, run nexthira-home start and open http://127.0.0.1:8787 on the same phone. Use nexthira-home status, nexthira-home logs, and nexthira-home stop to manage it. Termux runs in Mobile mode as the regular app user; it does not provide Linux host user, service, disk, SMART, database, Docker App Store, or power management.
+
+The System page displays the detected OS mode and individual feature availability. Unsupported controls are hidden or disabled, and the API rejects unsupported privileged operations.
+
+See docs/OS_COMPATIBILITY.md for the full capability matrix and platform-specific behavior.
 
 ## Security notes
 
-The backend runs as root because the dashboard provides service, user, package, power, and terminal administration. Protect access with the generated password, keep it on a trusted LAN or Tailscale network, and never configure public port forwarding for 8787. Use a dedicated Tailscale ACL/device policy where possible.
+On Linux, the host backend runs as root because some dashboard controls administer services, users, packages, disks and power. Termux runs unprivileged as the Android app user and binds to localhost. Protect the dashboard with its generated password, keep Linux installs on a trusted LAN or private VPN, and never configure public port forwarding for 8787.
 
 ## Service management
+
+On systemd hosts:
 
     sudo systemctl status nexthira-home
     sudo systemctl restart nexthira-home
     sudo journalctl -u nexthira-home -f
 
+On OpenRC hosts:
+
+    sudo rc-service nexthira-home status
+    sudo rc-service nexthira-home restart
+
+On Termux use the nexthira-home launcher commands documented above.
+
 ## Configuration
 
-Edit /etc/default/nexthira-home:
+On Linux, edit /etc/default/nexthira-home. On Termux, edit ~/.config/nexthira-home/environment.sh.
 
-- NEXTHIRA_HOST (default 0.0.0.0)
+- NEXTHIRA_HOST (Linux default 0.0.0.0; Termux default 127.0.0.1)
 - NEXTHIRA_PORT (default 8787)
-- NEXTHIRA_TERMINAL_SHELL (default /bin/zsh, falls back to /bin/bash)
+- NEXTHIRA_TERMINAL_SHELL (detected from the installed shell)
 
-Restart after changing configuration:
-
-    sudo systemctl restart nexthira-home
+Restart the service/launcher after changing configuration.
 
 
 ## Database management
