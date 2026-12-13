@@ -48,6 +48,7 @@ PY
 write_termux_environment() {
   cat > "$CONFIG_DIR/environment.sh" <<EOF
 export NEXTHIRA_CONFIG_DIR="$CONFIG_DIR"
+export NEXTHIRA_SOURCE_DIR="$SOURCE_DIR"
 export NEXTHIRA_DATA_DIR="$DATA_DIR"
 export NEXTHIRA_LOG_DIR="$LOG_DIR"
 export NEXTHIRA_SYSTEM_BACKUP_DIR="$BACKUP_DIR/system"
@@ -110,7 +111,7 @@ EOF
 if is_termux; then
   echo "[NexthiraHome] Android / Termux detected."
   pkg update -y
-  pkg install -y python clang make git procps
+  pkg install -y python clang make git procps iproute2 inetutils
   APP_DIR="$HOME/.local/share/nexthira-home/app"
   CONFIG_DIR="$HOME/.config/nexthira-home"
   DATA_DIR="$HOME/.local/share/nexthira-home"
@@ -122,6 +123,10 @@ if is_termux; then
   install_application "$(command -v python)"
   write_termux_environment
   create_credentials
+  BUILD_SHA="unknown"
+  if command -v git >/dev/null 2>&1 && git -C "$SOURCE_DIR" rev-parse --verify HEAD >/dev/null 2>&1; then BUILD_SHA="$(git -C "$SOURCE_DIR" rev-parse HEAD)"; fi
+  printf '{"commit":"%s","installed_at":"%s"}\n' "$BUILD_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$DATA_DIR/build.json"
+  chmod 0640 "$DATA_DIR/build.json"
   create_termux_launcher
   echo
   echo "NexthiraHome installed for Termux."
@@ -168,6 +173,7 @@ install_application "$(command -v python3)"
 
 cat > "$ENV_FILE" <<EOF
 NEXTHIRA_CONFIG_DIR=$CONFIG_DIR
+NEXTHIRA_SOURCE_DIR="$SOURCE_DIR"
 NEXTHIRA_DATA_DIR=$DATA_DIR
 NEXTHIRA_LOG_DIR=$LOG_DIR
 NEXTHIRA_SYSTEM_BACKUP_DIR=$BACKUP_DIR/system
