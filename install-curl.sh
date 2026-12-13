@@ -50,9 +50,7 @@ prepare_source() {
 
   if [[ -d "$source_dir/.git" ]]; then
     echo "Updating existing NexthiraHome source at $source_dir..."
-    git -C "$source_dir" fetch --depth 1 origin "$BRANCH"
-    git -C "$source_dir" checkout -B "$BRANCH" FETCH_HEAD
-    git -C "$source_dir" reset --hard FETCH_HEAD
+    git -C "$source_dir" pull --ff-only origin "$BRANCH"
   else
     mkdir -p "$(dirname "$source_dir")"
     echo "Downloading NexthiraHome source..."
