@@ -23,22 +23,21 @@ A custom, lightweight homelab control panel for Armbian devices such as the HG68
 
 The installer detects the OS family, package manager, init system, architecture and available host commands. Supported package manager paths are APT (Debian, Ubuntu, Armbian), DNF (Fedora / RHEL-family), Pacman (Arch-family), APK (Alpine), and pkg (Android / Termux).
 
-### Linux
+### Linux — one command
 
-    git clone https://github.com/ItsMeMal/NexthiraHome.git
-    cd NexthiraHome
-    sudo bash install.sh
+    curl -fsSL https://raw.githubusercontent.com/ItsMeMal/NexthiraHome/main/install-curl.sh | sudo bash
 
-Linux installation requires root because host administration features manage services, users, disks and power controls. Service startup uses systemd or OpenRC when active; unsupported init environments receive a manual run command.
+Linux installation requires root because host administration features manage services, users, disks and power controls. The curl bootstrap keeps a source checkout at /opt/nexthira-home-source, then runs the OS-aware installer. Service startup uses systemd or OpenRC when active; unsupported init environments receive a manual run command.
 
-### Android / Termux
+### Android / Termux — one command
 
-    pkg install git
-    git clone https://github.com/ItsMeMal/NexthiraHome.git
-    cd NexthiraHome
-    bash install.sh
+    curl -fsSL https://raw.githubusercontent.com/ItsMeMal/NexthiraHome/main/install-curl.sh | bash
 
-After installation, run nexthira-home start and open http://127.0.0.1:8787 on the same phone. Use nexthira-home status, nexthira-home logs, and nexthira-home stop to manage it. Termux runs in Mobile mode as the regular app user; it does not provide Linux host user, service, disk, SMART, database, Docker App Store, or power management.
+The Termux bootstrap keeps a source checkout under ~/.local/share/nexthira-home/source and installs NexthiraHome as the regular Android app user. After installation, run nexthira-home start and open http://127.0.0.1:8787 on the same phone. Use nexthira-home status, nexthira-home logs, and nexthira-home stop to manage it. Termux Mobile mode does not provide Linux host user, service, disk, SMART, database, Docker App Store, or power management.
+
+### Manual installation
+
+The Git clone method remains available: clone this repository, enter the directory, then run sudo bash install.sh on Linux or bash install.sh on Termux.
 
 The System page displays the detected OS mode and individual feature availability. Unsupported controls are hidden or disabled, and the API rejects unsupported privileged operations.
 
