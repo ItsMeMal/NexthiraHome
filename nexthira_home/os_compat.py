@@ -82,12 +82,12 @@ def detect_environment() -> dict[str, Any]:
     }
     service_management = init_system in {"systemd", "openrc"}
     package_updates = bool(package_manager) and (is_root or termux)
-    user_management = is_root and all(commands[key] for key in ("useradd", "usermod", "userdel", "chpasswd"))
+    user_management = not termux and is_root and all(commands[key] for key in ("useradd", "usermod", "userdel", "chpasswd"))
     storage_management = linux_host and not termux and is_root and all(commands[key] for key in ("lsblk", "mount", "umount"))
     smart_health = storage_management and bool(commands["smartctl"])
-    database_management = linux_host and not termux and is_root and package_manager == "apt-get" and init_system == "systemd"
+    database_management = linux_host and family == "debian" and is_root and package_manager == "apt-get" and init_system == "systemd"
     app_store = linux_host and not termux and bool(commands["docker"])
-    app_store_install = linux_host and not termux and is_root and package_manager == "apt-get" and init_system == "systemd"
+    app_store_install = linux_host and family == "debian" and is_root and package_manager == "apt-get" and init_system == "systemd"
     power_management = linux_host and is_root and init_system in {"systemd", "openrc"}
 
     capabilities: dict[str, dict[str, Any]] = {
