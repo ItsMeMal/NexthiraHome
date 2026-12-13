@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import psutil
+from . import os_compat
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -35,15 +36,16 @@ PASSWORD_FILE = CONFIG_DIR / "password.hash"
 SECRET_FILE = CONFIG_DIR / "session.secret"
 COOKIE = "nh_session"
 SESSION_TTL = 12 * 60 * 60
-TERMINAL_SHELL = os.environ.get("NEXTHIRA_TERMINAL_SHELL", "/bin/zsh")
+TERMINAL_SHELL = os.environ.get("NEXTHIRA_TERMINAL_SHELL") or shutil.which("bash") or shutil.which("sh") or "/bin/sh"
 if not Path(TERMINAL_SHELL).exists():
-    TERMINAL_SHELL = "/bin/bash"
+    TERMINAL_SHELL = shutil.which("sh") or "/bin/sh"
 
 app = FastAPI(title="Nexthira Home", docs_url=None, redoc_url=None)
 app.mount("/assets", StaticFiles(directory=str(WEB)), name="assets")
 
 login_failures: dict[str, tuple[int, float]] = {}
-update_state: dict[str, Any] = {"running": False, "pid": None, "log": "/var/log/nexthira-home-update.log"}
+LOG_DIR = Path(os.environ.get("NEXTHIRA_LOG_DIR", "/var/log/nexthira-home"))
+update_state: dict[str, Any] = {"running": False, "pid": None, "log": str(LOG_DIR / "nexthira-home-update.log")}
 
 
 def command(args: list[str], timeout: int = 12) -> subprocess.CompletedProcess[str]:
@@ -227,20 +229,7 @@ def overview_data() -> dict[str, Any]:
 
 
 def list_services() -> list[dict[str, str]]:
-    result = command(["systemctl", "list-units", "--type=service", "--all", "--no-legend", "--no-pager"])
-    rows: list[dict[str, str]] = []
-    for line in result.stdout.splitlines():
-        parts = line.split(None, 4)
-        if len(parts) < 4:
-            continue
-        rows.append({
-            "name": parts[0],
-            "load": parts[1],
-            "active": parts[2],
-            "sub": parts[3],
-            "description": parts[4] if len(parts) > 4 else "",
-        })
-    return rows
+    return os_compat.list_services()
 
 
 def list_users() -> list[dict[str, Any]]:
@@ -335,6 +324,9 @@ async def overview(request: Request):
 @app.get("/api/storage")
 async def storage(request: Request):
     require_auth(request)
+    capability = os_compat.detect_environment()["capabilities"]["storage_management"]
+    if not capability["supported"]:
+        return {"devices": [], "supported": False, "reason": capability["reason"]}
     devices = flatten_devices(get_lsblk())
     partitions = []
     for device in devices:
@@ -356,6 +348,8 @@ async def storage(request: Request):
 async def mount_storage(request: Request):
     require_auth(request)
     require_post_origin(request)
+    if not os_compat.supports("storage_management"):
+        raise HTTPException(409, os_compat.detect_environment()["capabilities"]["storage_management"]["reason"])
     body = json_body(await request.json())
     uuid = str(body.get("uuid", ""))
     if not re.fullmatch(r"[A-Fa-f0-9-]{8,64}", uuid):
@@ -375,6 +369,8 @@ async def mount_storage(request: Request):
 async def unmount_storage(request: Request):
     require_auth(request)
     require_post_origin(request)
+    if not os_compat.supports("storage_management"):
+        raise HTTPException(409, os_compat.detect_environment()["capabilities"]["storage_management"]["reason"])
     body = json_body(await request.json())
     mountpoint = str(body.get("mountpoint", ""))
     if not mountpoint.startswith("/mnt/nexthira/") or ".." in Path(mountpoint).parts:
@@ -509,23 +505,20 @@ async def network(request: Request):
 @app.get("/api/services")
 async def services(request: Request):
     require_auth(request)
-    return {"services": list_services()}
+    capability = os_compat.detect_environment()["capabilities"]["service_management"]
+    return {"services": list_services(), "supported": capability["supported"], "reason": capability["reason"], "manager": os_compat.service_backend()}
 
 
 @app.post("/api/services/{unit}/{action}")
 async def service_action(unit: str, action: str, request: Request):
     require_auth(request)
     require_post_origin(request)
-    if not re.fullmatch(r"[A-Za-z0-9_.@:-]+\.service", unit):
-        raise HTTPException(400, "Invalid service name.")
-    if action not in {"start", "stop", "restart"}:
-        raise HTTPException(400, "Unsupported service action.")
-    exists = command(["systemctl", "show", unit, "--property=LoadState", "--value"])
-    if exists.returncode or exists.stdout.strip() in {"", "not-found"}:
-        raise HTTPException(404, "Service not found.")
-    result = command(["systemctl", action, unit], timeout=35)
-    if result.returncode:
-        raise HTTPException(400, result.stderr.strip() or f"Could not {action} {unit}.")
+    capability = os_compat.detect_environment()["capabilities"]["service_management"]
+    if not capability["supported"]:
+        raise HTTPException(409, capability["reason"])
+    success, detail = os_compat.service_action(unit, action)
+    if not success:
+        raise HTTPException(400, detail or f"Could not {action} {unit}.")
     return {"ok": True, "service": unit, "action": action}
 
 
@@ -533,10 +526,22 @@ async def service_action(unit: str, action: str, request: Request):
 async def logs(request: Request, lines: int = 120):
     require_auth(request)
     lines = max(20, min(lines, 300))
-    result = command(["journalctl", "-n", str(lines), "--no-pager", "-o", "short-iso"], timeout=15)
-    if result.returncode and not result.stdout:
-        raise HTTPException(500, result.stderr.strip() or "Could not read journal.")
-    return {"lines": result.stdout.splitlines()[-lines:]}
+    info = os_compat.detect_environment()
+    capability = info["capabilities"]["system_logs"]
+    if not capability["supported"]:
+        raise HTTPException(409, capability["reason"])
+    if info["init_system"] == "systemd" and shutil.which("journalctl"):
+        result = command(["journalctl", "-n", str(lines), "--no-pager", "-o", "short-iso"], timeout=15)
+        if result.returncode and not result.stdout:
+            raise HTTPException(500, result.stderr.strip() or "Could not read journal.")
+        return {"lines": result.stdout.splitlines()[-lines:], "source": "journal"}
+    for candidate in (LOG_DIR / "nexthira-home.log", Path("/var/log/messages"), Path("/var/log/syslog")):
+        try:
+            if candidate.is_file():
+                return {"lines": candidate.read_text(errors="replace").splitlines()[-lines:], "source": str(candidate)}
+        except OSError:
+            continue
+    return {"lines": [], "source": "none"}
 
 
 @app.get("/api/processes")
@@ -569,6 +574,8 @@ async def users(request: Request):
 async def create_user(request: Request):
     require_auth(request)
     require_post_origin(request)
+    if not os_compat.supports("user_management"):
+        raise HTTPException(409, os_compat.detect_environment()["capabilities"]["user_management"]["reason"])
     body = json_body(await request.json())
     username = str(body.get("username", ""))
     password = str(body.get("password", ""))
@@ -595,6 +602,8 @@ async def create_user(request: Request):
 async def user_action(username: str, action: str, request: Request):
     require_auth(request)
     require_post_origin(request)
+    if not os_compat.supports("user_management"):
+        raise HTTPException(409, os_compat.detect_environment()["capabilities"]["user_management"]["reason"])
     if not re.fullmatch(r"[a-z_][a-z0-9_-]{1,31}", username) or username == "root":
         raise HTTPException(400, "Invalid or protected username.")
     if action == "lock":
@@ -642,9 +651,15 @@ async def start_update(request: Request):
     log_path = Path(update_state["log"])
     log_path.parent.mkdir(parents=True, exist_ok=True)
     handle = log_path.open("w")
+    info = os_compat.detect_environment()
+    if not info["capabilities"]["package_updates"]["supported"]:
+        handle.close()
+        raise HTTPException(409, info["capabilities"]["package_updates"]["reason"])
+    shell = shutil.which("sh") or "/bin/sh"
     process = subprocess.Popen(
-        ["/bin/bash", "-lc", "export DEBIAN_FRONTEND=noninteractive; apt-get update && apt-get upgrade -y"],
+        [shell, "-lc", os_compat.package_update_script()],
         stdout=handle, stderr=subprocess.STDOUT, start_new_session=True,
+        env=os_compat.package_update_environment(),
     )
     handle.close()
     update_state["pid"] = process.pid
@@ -657,8 +672,11 @@ async def power_action(action: str, request: Request):
     require_post_origin(request)
     if action not in {"reboot", "shutdown"}:
         raise HTTPException(400, "Unsupported power action.")
-    command_args = ["systemctl", "reboot"] if action == "reboot" else ["systemctl", "poweroff"]
-    subprocess.Popen(["/bin/bash", "-lc", "sleep 2; " + " ".join(command_args)], start_new_session=True)
+    try:
+        command_args = os_compat.power_command(action)
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    subprocess.Popen(command_args, start_new_session=True)
     return {"ok": True, "action": action}
 
 
@@ -669,13 +687,15 @@ async def system_info(request: Request):
         os_release = Path("/etc/os-release").read_text()
     except OSError:
         os_release = ""
+    environment = os_compat.detect_environment()
     return {
         "os_release": os_release,
-        "kernel": os.uname().release,
-        "architecture": os.uname().machine,
+        "kernel": environment["kernel"],
+        "architecture": environment["architecture"],
         "hostname": socket.gethostname(),
-        "python": os.sys.version.split()[0],
-        "package_manager": shutil.which("apt-get") or "unknown",
+        "python": environment["python"],
+        "package_manager": environment["package_manager"],
+        "platform": environment,
     }
 
 
