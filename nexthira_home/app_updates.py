@@ -29,11 +29,13 @@ def installed_build() -> dict[str, Any]:
 def update_command() -> str:
     source_dir = os.environ.get("NEXTHIRA_SOURCE_DIR")
     prefix = os.environ.get("PREFIX", "")
-    if source_dir and "/com.termux/" in prefix:
+    if source_dir:
+        pull = f"git -C {shlex.quote(source_dir)} pull --ff-only origin main"
         installer = str(Path(source_dir) / "install.sh")
-        return f"git -C {shlex.quote(source_dir)} pull --ff-only origin main && bash {shlex.quote(installer)}"
+        if "/com.termux/" in prefix:
+            return f"{pull} && bash {shlex.quote(installer)}"
+        return f"{pull} && sudo bash {shlex.quote(installer)}"
     return "git pull origin main && sudo bash install.sh"
-
 
 def check_remote_update(force: bool = False) -> dict[str, Any]:
     now = time.time()
