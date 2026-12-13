@@ -14,6 +14,8 @@ from typing import Any, Callable
 import psutil
 from fastapi import APIRouter, HTTPException, Request
 
+from . import os_compat
+
 APP_DATA_ROOT = Path(os.environ.get("NEXTHIRA_APP_DATA_DIR", "/var/lib/nexthira-home/apps"))
 APP_LOG_DIR = Path(os.environ.get("NEXTHIRA_APP_LOG_DIR", "/var/log/nexthira-home/apps"))
 MEDIA_ALLOWED_ROOTS = ("/mnt", "/media", "/home", "/srv")
@@ -440,18 +442,28 @@ def installed_apps() -> list[dict[str, Any]]:
 def start_runtime_install() -> dict[str, Any]:
     if shutil.which("docker"):
         raise HTTPException(409, "Docker is already installed. Start the Docker service if it is not running.")
-    if not shutil.which("apt-get"):
-        raise HTTPException(400, "Automatic Docker installation requires Debian, Ubuntu, or Armbian with APT.")
+    if not os_compat.supports("app_store_install"):
+        reason = os_compat.detect_environment()["capabilities"]["app_store"]["reason"]
+        raise HTTPException(409, reason)
+    shell = shutil.which("sh") or "/bin/sh"
     return start_operation(
         "runtime-install", None,
-        ["/bin/bash", "-lc", "apt-get update && apt-get install -y docker.io && systemctl enable --now docker"],
+        [shell, "-lc", "apt-get update && apt-get install -y docker.io && systemctl enable --now docker"],
     )
 
 
 def start_runtime_service() -> dict[str, Any]:
     if not shutil.which("docker"):
         raise HTTPException(404, "Docker is not installed.")
-    return start_operation("runtime-start", None, ["systemctl", "enable", "--now", "docker"])
+    backend = os_compat.service_backend()
+    if backend == "systemd":
+        args = ["systemctl", "enable", "--now", "docker"]
+    elif backend == "openrc":
+        shell = shutil.which("sh") or "/bin/sh"
+        args = [shell, "-lc", "rc-update add docker default && rc-service docker start"]
+    else:
+        raise HTTPException(409, "Docker service control is unsupported by this OS/init system.")
+    return start_operation("runtime-start", None, args)
 
 
 def start_app_install(app_id: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -532,6 +544,7 @@ def build_app_store_router(
             catalog.append(item)
         return {
             "runtime": runtime,
+            "platform": os_compat.detect_environment(),
             "catalog": catalog,
             "installed": installed_apps(),
             "locations": available_locations(),
