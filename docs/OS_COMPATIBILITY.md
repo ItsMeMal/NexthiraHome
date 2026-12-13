@@ -1,0 +1,78 @@
+# OS Compatibility and Installation Modes
+
+NexthiraHome detects the operating system, distribution family, CPU architecture, package manager, init system, privilege level, and available host commands at runtime. The installer and dashboard use that result to select an installation mode and to report which controls are actually available.
+
+## Installer targets
+
+| Environment | Installer path | Service startup |
+|---|---|---|
+| Debian / Ubuntu / Armbian | APT | systemd when active |
+| Fedora / RHEL-family | DNF | systemd when active |
+| Arch Linux / Manjaro | Pacman | systemd when active |
+| Alpine Linux | APK | OpenRC when active |
+| Android / Termux | pkg | Termux launcher command |
+| Windows / macOS | Not supported | — |
+
+Run the Linux installer as root:
+
+    sudo bash install.sh
+
+Run the Termux installer from the cloned repository as the normal Termux user:
+
+    bash install.sh
+
+Linux installation uses /opt/nexthira-home, /etc/nexthira-home, /var/lib/nexthira-home, /var/log/nexthira-home, and /var/backups/nexthira-home. Termux uses directories below the Termux user's home directory and does not request root access.
+
+## Runtime modes
+
+- **Full**: the detected host has the minimum set of host controls required by the current feature set.
+- **Partial**: NexthiraHome can run, but one or more host-control capabilities are missing.
+- **Mobile**: Termux mode. The dashboard binds to 127.0.0.1:8787 and runs as the regular Android app user.
+- **Unsupported**: the current OS/runtime is not a supported Linux or Termux environment.
+
+The System page shows each capability, its availability, and the reason when it is unavailable. The UI hides unsupported navigation items and disables unsupported update, user, and power actions. The API also rejects unsupported privileged operations instead of attempting commands that do not exist.
+
+## Capability boundaries
+
+| Capability | Linux | Android / Termux |
+|---|---|---|
+| Host metrics / monitoring | When supported by psutil | Available with Android process visibility limits |
+| Web terminal | POSIX PTY and detected shell | Termux shell, running as the Termux user |
+| Package updates | APT, DNF, Pacman, APK | pkg |
+| Service management | systemd or OpenRC | Not exposed as Android host service management |
+| System logs | journalctl or readable host logs | NexthiraHome application log |
+| Linux user administration | Root plus user administration tools | Disabled |
+| Disk mounting / persistent fstab | Root plus lsblk/mount tools | Disabled |
+| SMART health | Supported block device plus smartctl | Disabled |
+| Database Manager | Current adapter: Debian-family + APT + systemd | Disabled |
+| Docker App Store | Existing Docker runtime; automatic install currently requires Debian-family + APT + systemd | Disabled |
+| Host reboot / shutdown | Root plus systemd or OpenRC | Disabled |
+| File manager | Restricted by filesystem permissions | Restricted to the Termux user's home directory |
+| Backup / restore | Writable configured paths | Termux-owned application paths |
+
+A detected capability is not a guarantee that every device or kernel exposes the underlying hardware. For example, SMART data requires a supported disk/controller and permission to access it.
+
+## Termux operation
+
+After installation:
+
+    nexthira-home start
+    nexthira-home status
+    nexthira-home logs
+    nexthira-home stop
+
+Open http://127.0.0.1:8787 in the same phone. The launcher stores the process ID and application logs under the Termux home directory. It is not an Android system service and does not automatically start after a reboot. Automatic startup can be configured separately with a compatible Termux boot add-on.
+
+The Termux file manager is intentionally confined to the Termux user's home directory. It cannot administer Android's host users, system services, block devices, or power state. Docker-in-Docker and the cPanel-style host administration features are not part of this mobile mode.
+
+## OS detection API
+
+GET /api/system/info includes a platform object containing:
+
+- mode, os_name, os_id, os_family, and os_version
+- kernel, architecture, and python
+- package_manager and init_system
+- is_termux and is_root
+- capabilities: individual supported flags with explanatory reason strings
+
+Feature code should consult the capability map before invoking OS-specific commands. Do not infer support from the distribution name alone.
