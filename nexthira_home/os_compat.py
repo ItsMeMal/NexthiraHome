@@ -78,7 +78,7 @@ def detect_environment() -> dict[str, Any]:
         "userdel": which("userdel"), "chpasswd": which("chpasswd"),
         "lsblk": which("lsblk"), "mount": which("mount"), "umount": which("umount"),
         "smartctl": which("smartctl"), "docker": which("docker"),
-        "journalctl": which("journalctl"), "getent": which("getent"),
+        "journalctl": which("journalctl"), "getent": which("getent"), "ip": which("ip"), "ping": which("ping"),
     }
     service_management = init_system in {"systemd", "openrc"}
     package_updates = bool(package_manager) and (is_root or termux)
@@ -102,7 +102,7 @@ def detect_environment() -> dict[str, Any]:
         "database_management": {"supported": database_management, "reason": "The current database adapter supports APT-based Debian-family systems with systemd." if database_management else "Database administration currently requires Debian-family APT with systemd."},
         "app_store": {"supported": app_store or app_store_install, "reason": "Docker is installed or this host supports the managed Docker installer." if app_store or app_store_install else "Requires a supported Linux Docker host; Android/Termux is not supported."},
         "power_management": {"supported": power_management, "reason": "Host power controls are available." if power_management else "Requires root access and systemd or OpenRC on a Linux host."},
-        "network_diagnostics": {"supported": bool(commands["getent"]) or bool(which("ping")), "reason": "At least one network diagnostic command is available." if commands["getent"] or which("ping") else "Network diagnostic commands are unavailable."},
+        "network_diagnostics": {"supported": bool(commands["ip"] and commands["getent"] and commands["ping"]), "reason": "IP route, DNS lookup and ping commands are available." if commands["ip"] and commands["getent"] and commands["ping"] else "Install iproute2, getent and ping to enable all network diagnostics."},
         "backup_restore": {"supported": os.access(Path.home(), os.W_OK), "reason": "The current user can write to its home directory." if os.access(Path.home(), os.W_OK) else "A writable data directory is required."},
     }
     mode = "mobile" if termux else "full" if linux_host and all(
