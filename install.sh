@@ -1,94 +1,206 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-
+SOURCE_DIR="$(cd -- "$(dirname -- "$0")" && pwd -P)"
 APP_NAME="nexthira-home"
-APP_DIR="/opt/nexthira-home"
-CONFIG_DIR="/etc/nexthira-home"
-ENV_FILE="/etc/default/nexthira-home"
-SERVICE_FILE="/etc/systemd/system/nexthira-home.service"
-SOURCE_DIR="$(dirname "$(readlink -f "$0")")"
 
-if [[ "$(id -u)" -ne 0 ]]; then
-  echo "Run this installer with sudo: sudo bash install.sh"
-  exit 1
-fi
-
-if ! command -v apt-get >/dev/null 2>&1; then
-  echo "This installer currently supports Debian/Ubuntu/Armbian systems using APT."
-  exit 1
-fi
-
-echo "[1/6] Installing system dependencies..."
-export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y python3 python3-venv python3-pip python3-dev build-essential util-linux iproute2 procps systemd smartmontools
-
-echo "[2/6] Installing application files..."
-install -d -m 0755 "$APP_DIR"
-rm -rf "$APP_DIR/nexthira_home" "$APP_DIR/web"
-cp -a "$SOURCE_DIR/nexthira_home" "$APP_DIR/"
-cp -a "$SOURCE_DIR/web" "$APP_DIR/"
-cp "$SOURCE_DIR/requirements.txt" "$APP_DIR/requirements.txt"
-chown -R root:root "$APP_DIR"
-chmod -R go-w "$APP_DIR"
-
-echo "[3/6] Creating Python environment..."
-python3 -m venv "$APP_DIR/.venv"
-"$APP_DIR/.venv/bin/pip" install --upgrade pip
-"$APP_DIR/.venv/bin/pip" install --no-cache-dir -r "$APP_DIR/requirements.txt"
-
-echo "[4/6] Creating dashboard credentials..."
-install -d -m 0700 "$CONFIG_DIR"
-if [[ ! -s "$CONFIG_DIR/password.hash" ]]; then
-  ADMIN_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
-  SALT="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
-  HASH="$(python3 - "$ADMIN_PASSWORD" "$SALT" <<'PY'
+is_termux() {
+  env | grep -q '^PREFIX=.*/com.termux/files/usr$' && command -v pkg >/dev/null 2>&1
+}
+read_os_value() {
+  local key="$1"
+  if [[ -r /etc/os-release ]]; then
+    . /etc/os-release
+    case "$key" in ID) printf '%s' "$ID";; ID_LIKE) printf '%s' "$ID_LIKE";; esac
+  fi
+}
+install_application() {
+  local python_bin="$1"
+  install -d -m 0755 "$APP_DIR"
+  rm -rf "$APP_DIR/nexthira_home" "$APP_DIR/web"
+  cp -a "$SOURCE_DIR/nexthira_home" "$APP_DIR/"
+  cp -a "$SOURCE_DIR/web" "$APP_DIR/"
+  cp "$SOURCE_DIR/requirements.txt" "$APP_DIR/requirements.txt"
+  "$python_bin" -m venv "$APP_DIR/.venv"
+  "$APP_DIR/.venv/bin/python" -m pip install --upgrade pip
+  "$APP_DIR/.venv/bin/python" -m pip install --no-cache-dir -r "$APP_DIR/requirements.txt"
+}
+create_credentials() {
+  if [[ ! -s "$CONFIG_DIR/password.hash" ]]; then
+    ADMIN_PASSWORD="$("$APP_DIR/.venv/bin/python" -c 'import secrets; print(secrets.token_urlsafe(24))')"
+    SALT="$("$APP_DIR/.venv/bin/python" -c 'import secrets; print(secrets.token_hex(16))')"
+    HASH="$("$APP_DIR/.venv/bin/python" - "$ADMIN_PASSWORD" "$SALT" <<'PY'
 import hashlib, sys
 password, salt = sys.argv[1], bytes.fromhex(sys.argv[2])
 print(hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 310000).hex())
 PY
 )"
-  printf '%s$%s\n' "$SALT" "$HASH" > "$CONFIG_DIR/password.hash"
-  chmod 0600 "$CONFIG_DIR/password.hash"
-  echo
-  echo "============================================================"
-  echo "NEXTHIRA HOME ADMIN PASSWORD (shown once - save this now):"
-  echo "$ADMIN_PASSWORD"
-  echo "============================================================"
-  echo
-else
-  echo "Existing dashboard password retained."
-fi
-
-if [[ ! -s "$CONFIG_DIR/session.secret" ]]; then
-  python3 -c 'import secrets; print(secrets.token_urlsafe(48))' > "$CONFIG_DIR/session.secret"
-  chmod 0600 "$CONFIG_DIR/session.secret"
-fi
-chown -R root:root "$CONFIG_DIR"
-chmod 0700 "$CONFIG_DIR"
-
-echo "[4.5/6] Recording installed application build..."
-BUILD_DIR="/var/lib/nexthira-home"
-install -d -o root -g root -m 0750 "$BUILD_DIR"
-BUILD_SHA="unknown"
-if command -v git >/dev/null 2>&1 && git -C "$SOURCE_DIR" rev-parse --verify HEAD >/dev/null 2>&1; then
-  BUILD_SHA="$(git -C "$SOURCE_DIR" rev-parse HEAD)"
-fi
-printf '{"commit":"%s","installed_at":"%s"}\n' "$BUILD_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$BUILD_DIR/build.json"
-chmod 0640 "$BUILD_DIR/build.json"
-
-echo "[5/6] Configuring service..."
-if [[ ! -f "$ENV_FILE" ]]; then
-  cat > "$ENV_FILE" <<'EOF'
-NEXTHIRA_HOST=0.0.0.0
-NEXTHIRA_PORT=8787
-NEXTHIRA_TERMINAL_SHELL=/bin/zsh
-NEXTHIRA_COOKIE_SECURE=0
+    printf '%s$%s\n' "$SALT" "$HASH" > "$CONFIG_DIR/password.hash"
+    chmod 0600 "$CONFIG_DIR/password.hash"
+    echo "NEXTHIRA HOME ADMIN PASSWORD (save this now): $ADMIN_PASSWORD"
+  else
+    echo "Existing dashboard password retained."
+  fi
+  if [[ ! -s "$CONFIG_DIR/session.secret" ]]; then
+    "$APP_DIR/.venv/bin/python" -c 'import secrets; print(secrets.token_urlsafe(48))' > "$CONFIG_DIR/session.secret"
+    chmod 0600 "$CONFIG_DIR/session.secret"
+  fi
+}
+write_termux_environment() {
+  cat > "$CONFIG_DIR/environment.sh" <<EOF
+export NEXTHIRA_CONFIG_DIR="$CONFIG_DIR"
+export NEXTHIRA_DATA_DIR="$DATA_DIR"
+export NEXTHIRA_LOG_DIR="$LOG_DIR"
+export NEXTHIRA_SYSTEM_BACKUP_DIR="$BACKUP_DIR/system"
+export NEXTHIRA_DATABASE_BACKUP_DIR="$BACKUP_DIR/databases"
+export NEXTHIRA_BACKUP_SCHEDULE_FILE="$DATA_DIR/backup-schedules.json"
+export NEXTHIRA_MONITOR_DB="$DATA_DIR/monitoring.sqlite3"
+export NEXTHIRA_BUILD_FILE="$DATA_DIR/build.json"
+export NEXTHIRA_APP_DATA_DIR="$DATA_DIR/apps"
+export NEXTHIRA_APP_LOG_DIR="$LOG_DIR/apps"
+export NEXTHIRA_HOST="$NEXTHIRA_BIND_HOST"
+export NEXTHIRA_PORT="$NEXTHIRA_BIND_PORT"
+export NEXTHIRA_TERMINAL_SHELL="$(command -v bash || command -v sh)"
 EOF
-  chmod 0600 "$ENV_FILE"
+  chmod 0600 "$CONFIG_DIR/environment.sh"
+}
+create_termux_launcher() {
+  local launcher="$PREFIX/bin/nexthira-home"
+  cat > "$launcher" <<EOF
+#!$PREFIX/bin/bash
+set -Eeuo pipefail
+APP_DIR="$APP_DIR"
+CONFIG_DIR="$CONFIG_DIR"
+LOG_DIR="$LOG_DIR"
+PID_FILE="$DATA_DIR/nexthira-home.pid"
+source "$CONFIG_DIR/environment.sh"
+start_app() {
+  mkdir -p "$LOG_DIR"
+  if [[ -s "\$PID_FILE" ]] && kill -0 "\$(cat "\$PID_FILE")" 2>/dev/null; then
+    echo "NexthiraHome is already running (PID \$(cat "\$PID_FILE"))."; return 0
+  fi
+  cd "\$APP_DIR"
+  nohup "\$APP_DIR/.venv/bin/uvicorn" nexthira_home.server:app --host "\$NEXTHIRA_HOST" --port "\$NEXTHIRA_PORT" --workers 1 >> "\$LOG_DIR/nexthira-home.log" 2>&1 </dev/null &
+  echo \$! > "\$PID_FILE"
+  sleep 2
+  if kill -0 "\$(cat "\$PID_FILE")" 2>/dev/null; then echo "NexthiraHome started (PID \$(cat "\$PID_FILE"))."; else echo "Startup failed. Check: $LOG_DIR/nexthira-home.log"; return 1; fi
+}
+stop_app() {
+  if [[ -s "\$PID_FILE" ]] && kill -0 "\$(cat "\$PID_FILE")" 2>/dev/null; then
+    kill "\$(cat "\$PID_FILE")"
+    rm -f "\$PID_FILE"
+    echo "NexthiraHome stopped."
+  else
+    rm -f "\$PID_FILE"; echo "NexthiraHome is not running."
+  fi
+}
+cmd="status"
+if [[ "\$#" -gt 0 ]]; then cmd="\$1"; fi
+case "\$cmd" in
+  start) start_app ;;
+  stop) stop_app ;;
+  restart) stop_app; start_app ;;
+  status) if [[ -s "\$PID_FILE" ]] && kill -0 "\$(cat "\$PID_FILE")" 2>/dev/null; then echo "Running (PID \$(cat "\$PID_FILE"))."; else echo "Stopped."; exit 1; fi ;;
+  logs) tail -n 100 -f "$LOG_DIR/nexthira-home.log" ;;
+  *) echo "Usage: nexthira-home {start|stop|restart|status|logs}"; exit 2 ;;
+esac
+EOF
+  chmod 0755 "$launcher"
+}
+
+if is_termux; then
+  echo "[NexthiraHome] Android / Termux detected."
+  pkg update -y
+  pkg install -y python clang make git procps
+  APP_DIR="$HOME/.local/share/nexthira-home/app"
+  CONFIG_DIR="$HOME/.config/nexthira-home"
+  DATA_DIR="$HOME/.local/share/nexthira-home"
+  LOG_DIR="$HOME/.local/state/nexthira-home/logs"
+  BACKUP_DIR="$HOME/NexthiraHome-Backups"
+  NEXTHIRA_BIND_HOST="127.0.0.1"
+  NEXTHIRA_BIND_PORT="8787"
+  mkdir -p "$APP_DIR" "$CONFIG_DIR" "$DATA_DIR" "$LOG_DIR" "$BACKUP_DIR"
+  install_application "$(command -v python)"
+  write_termux_environment
+  create_credentials
+  create_termux_launcher
+  echo
+  echo "NexthiraHome installed for Termux."
+  echo "Start:   $PREFIX/bin/nexthira-home start"
+  echo "Status:  $PREFIX/bin/nexthira-home status"
+  echo "Logs:    $PREFIX/bin/nexthira-home logs"
+  echo "Open:    http://127.0.0.1:8787"
+  echo "Termux uses Mobile mode; host administration features are marked unsupported."
+  exit 0
 fi
 
-cat > "$SERVICE_FILE" <<EOF
+if [[ "$(id -u)" -ne 0 ]]; then echo "Run this installer as root: sudo bash install.sh"; exit 1; fi
+if [[ "$(uname -s)" != "Linux" ]]; then echo "Unsupported OS: $(uname -s). Supported targets are Linux distributions and Android/Termux."; exit 1; fi
+OS_ID="$(read_os_value ID)"
+PACKAGE_MANAGER=""
+if command -v apt-get >/dev/null 2>&1; then PACKAGE_MANAGER="apt-get"
+elif command -v dnf >/dev/null 2>&1; then PACKAGE_MANAGER="dnf"
+elif command -v pacman >/dev/null 2>&1; then PACKAGE_MANAGER="pacman"
+elif command -v apk >/dev/null 2>&1; then PACKAGE_MANAGER="apk"
+fi
+if [[ -z "$PACKAGE_MANAGER" ]]; then echo "No supported package manager detected (APT, DNF, Pacman, APK)."; exit 1; fi
+
+case "$PACKAGE_MANAGER" in
+  apt-get)
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y python3 python3-venv python3-pip python3-dev build-essential util-linux iproute2 procps systemd smartmontools
+    ;;
+  dnf) dnf install -y python3 python3-pip python3-devel gcc gcc-c++ make util-linux iproute procps-ng systemd smartmontools ;;
+  pacman) pacman -Sy --noconfirm --needed python python-pip base-devel util-linux iproute2 procps-ng systemd smartmontools ;;
+  apk) apk add --no-cache python3 py3-pip py3-virtualenv build-base util-linux iproute2 procps openrc smartmontools ;;
+esac
+
+APP_DIR="/opt/nexthira-home"
+CONFIG_DIR="/etc/nexthira-home"
+DATA_DIR="/var/lib/nexthira-home"
+LOG_DIR="/var/log/nexthira-home"
+BACKUP_DIR="/var/backups/nexthira-home"
+ENV_FILE="/etc/default/nexthira-home"
+NEXTHIRA_BIND_HOST="0.0.0.0"
+NEXTHIRA_BIND_PORT="8787"
+mkdir -p "$APP_DIR" "$CONFIG_DIR" "$DATA_DIR" "$LOG_DIR" "$BACKUP_DIR/system" "$BACKUP_DIR/databases" /etc/default
+install_application "$(command -v python3)"
+
+cat > "$ENV_FILE" <<EOF
+NEXTHIRA_CONFIG_DIR=$CONFIG_DIR
+NEXTHIRA_DATA_DIR=$DATA_DIR
+NEXTHIRA_LOG_DIR=$LOG_DIR
+NEXTHIRA_SYSTEM_BACKUP_DIR=$BACKUP_DIR/system
+NEXTHIRA_DATABASE_BACKUP_DIR=$BACKUP_DIR/databases
+NEXTHIRA_BACKUP_SCHEDULE_FILE=$DATA_DIR/backup-schedules.json
+NEXTHIRA_MONITOR_DB=$DATA_DIR/monitoring.sqlite3
+NEXTHIRA_BUILD_FILE=$DATA_DIR/build.json
+NEXTHIRA_APP_DATA_DIR=$DATA_DIR/apps
+NEXTHIRA_APP_LOG_DIR=$LOG_DIR/apps
+NEXTHIRA_HOST=$NEXTHIRA_BIND_HOST
+NEXTHIRA_PORT=$NEXTHIRA_BIND_PORT
+NEXTHIRA_TERMINAL_SHELL=$(command -v bash || command -v sh)
+EOF
+chmod 0600 "$ENV_FILE"
+create_credentials
+install -d -m 0750 "$DATA_DIR"
+BUILD_SHA="unknown"
+if command -v git >/dev/null 2>&1 && git -C "$SOURCE_DIR" rev-parse --verify HEAD >/dev/null 2>&1; then BUILD_SHA="$(git -C "$SOURCE_DIR" rev-parse HEAD)"; fi
+printf '{"commit":"%s","installed_at":"%s"}\n' "$BUILD_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$DATA_DIR/build.json"
+chmod 0640 "$DATA_DIR/build.json"
+
+cat > "$APP_DIR/run.sh" <<EOF
+#!/bin/sh
+set -a
+. "$ENV_FILE"
+set +a
+cd "$APP_DIR"
+exec "$APP_DIR/.venv/bin/uvicorn" nexthira_home.server:app --host "\$NEXTHIRA_HOST" --port "\$NEXTHIRA_PORT" --workers 1
+EOF
+chmod 0755 "$APP_DIR/run.sh"
+
+if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+  cat > /etc/systemd/system/nexthira-home.service <<EOF
 [Unit]
 Description=Nexthira Home Server Dashboard
 After=network-online.target
@@ -99,8 +211,8 @@ Type=simple
 User=root
 Group=root
 WorkingDirectory=$APP_DIR
-EnvironmentFile=-$ENV_FILE
-ExecStart=$APP_DIR/.venv/bin/uvicorn nexthira_home.server:app --host \${NEXTHIRA_HOST} --port \${NEXTHIRA_PORT} --workers 1
+EnvironmentFile=$ENV_FILE
+ExecStart=$APP_DIR/.venv/bin/uvicorn nexthira_home.server:app --host $NEXTHIRA_BIND_HOST --port $NEXTHIRA_BIND_PORT --workers 1
 Restart=on-failure
 RestartSec=3
 UMask=0077
@@ -110,22 +222,37 @@ TimeoutStopSec=15
 [Install]
 WantedBy=multi-user.target
 EOF
+  systemctl daemon-reload
+  systemctl enable --now "$APP_NAME"
+elif command -v rc-update >/dev/null 2>&1 && command -v rc-service >/dev/null 2>&1; then
+  cat > /etc/init.d/nexthira-home <<EOF
+#!/sbin/openrc-run
+description="Nexthira Home Server Dashboard"
+command="$APP_DIR/run.sh"
+command_background="yes"
+pidfile="/run/nexthira-home.pid"
+output_log="$LOG_DIR/nexthira-home.log"
+error_log="$LOG_DIR/nexthira-home.log"
+EOF
+  chmod 0755 /etc/init.d/nexthira-home
+  rc-update add nexthira-home default
+  rc-service nexthira-home start
+else
+  echo "No supported init manager detected. Use: $APP_DIR/run.sh"
+fi
 
-echo "[6/6] Starting Nexthira Home..."
-systemctl daemon-reload
-systemctl enable --now "$APP_NAME"
-sleep 2
-if ! systemctl is-active --quiet "$APP_NAME"; then
-  systemctl --no-pager --full status "$APP_NAME" || true
-  journalctl -u "$APP_NAME" -n 80 --no-pager || true
-  exit 1
+if command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+  sleep 2
+  systemctl is-active --quiet "$APP_NAME" || { systemctl --no-pager --full status "$APP_NAME" || true; exit 1; }
+elif command -v rc-service >/dev/null 2>&1; then
+  rc-service nexthira-home status || true
 fi
 
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+if [[ -z "$OS_ID" ]]; then OS_ID="Linux"; fi
+if [[ -z "$IP" ]]; then IP="127.0.0.1"; fi
 echo
-echo "Nexthira Home is running."
+echo "NexthiraHome installed for $OS_ID (package manager: $PACKAGE_MANAGER)."
 echo "Open: http://$IP:8787"
-echo "Service: systemctl status nexthira-home"
-echo "Logs:    journalctl -u nexthira-home -f"
-echo
-echo "Remote access: use Tailscale. Do not port-forward 8787 to the public internet."
+echo "OS-dependent features are shown in System > Host details."
+echo "Do not expose port 8787 directly to the public internet."
