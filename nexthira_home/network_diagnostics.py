@@ -4,6 +4,7 @@ import ipaddress
 import os
 import re
 import shutil
+import socket
 import subprocess
 from pathlib import Path
 from typing import Any, Callable
@@ -75,16 +76,11 @@ def ping_host(host: str) -> dict[str, Any]:
 
 def dns_lookup(host: str) -> dict[str, Any]:
     host = validate_host(host)
-    getent = shutil.which("getent")
-    if not getent:
-        raise HTTPException(503, "getent is not available in this OS environment.")
-    result = command([getent, "ahosts", host], timeout=8)
-    rows = []
-    for line in result.stdout.splitlines():
-        parts = line.split()
-        if parts and parts[0] not in rows:
-            rows.append(parts[0])
-    return {"host": host, "resolved": result.returncode == 0 and bool(rows), "addresses": rows[:20], "error": result.stderr.strip() if result.returncode else None}
+    try:
+        rows = sorted({item[4][0] for item in socket.getaddrinfo(host, None)})
+        return {"host": host, "resolved": bool(rows), "addresses": rows[:20], "error": None}
+    except socket.gaierror as exc:
+        return {"host": host, "resolved": False, "addresses": [], "error": str(exc)[:300]}
 
 
 def build_network_router(require_auth: Callable[[Request], None], require_post_origin: Callable[[Request], None], json_body: Callable[[Any], dict[str, Any]]) -> APIRouter:
