@@ -13,13 +13,22 @@ NexthiraHome detects the operating system, distribution family, CPU architecture
 | Android / Termux | pkg | Termux launcher command |
 | Windows / macOS | Not supported | — |
 
-Run the Linux installer as root:
+Recommended one-command bootstrap installation:
 
-    sudo bash install.sh
+Linux (run as root):
 
-Run the Termux installer from the cloned repository as the normal Termux user:
+    curl -fsSL https://raw.githubusercontent.com/ItsMeMal/NexthiraHome/main/install-curl.sh | sudo bash
 
-    bash install.sh
+Android / Termux (run as the normal Termux user):
+
+    curl -fsSL https://raw.githubusercontent.com/ItsMeMal/NexthiraHome/main/install-curl.sh | bash
+
+The bootstrap installs Git when needed, keeps a persistent source checkout, and then invokes the same OS-aware install.sh. Linux source is stored at /opt/nexthira-home-source; Termux source is stored at ~/.local/share/nexthira-home/source. Existing source checkouts are updated with fast-forward-only pulls; local changes are not forcibly reset.
+
+Manual installation from a Git checkout remains supported:
+
+    sudo bash install.sh   # Linux
+    bash install.sh        # Termux
 
 Linux installation uses /opt/nexthira-home, /etc/nexthira-home, /var/lib/nexthira-home, /var/log/nexthira-home, and /var/backups/nexthira-home. Termux uses directories below the Termux user's home directory and does not request root access.
 
