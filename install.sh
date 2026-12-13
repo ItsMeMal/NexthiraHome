@@ -20,7 +20,15 @@ install_application() {
   cp -a "$SOURCE_DIR/nexthira_home" "$APP_DIR/"
   cp -a "$SOURCE_DIR/web" "$APP_DIR/"
   cp "$SOURCE_DIR/requirements.txt" "$APP_DIR/requirements.txt"
-  "$python_bin" -m venv "$APP_DIR/.venv"
+  if ! "$python_bin" -m venv "$APP_DIR/.venv"; then
+    rm -rf "$APP_DIR/.venv"
+    if command -v virtualenv >/dev/null 2>&1; then
+      virtualenv -p "$python_bin" "$APP_DIR/.venv"
+    else
+      echo "Could not create a Python virtual environment. Install python3-venv or virtualenv for this OS."
+      exit 1
+    fi
+  fi
   "$APP_DIR/.venv/bin/python" -m pip install --upgrade pip
   "$APP_DIR/.venv/bin/python" -m pip install --no-cache-dir -r "$APP_DIR/requirements.txt"
 }
