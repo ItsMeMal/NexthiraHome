@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ipaddress
+import os
 import re
 import shutil
 import subprocess
@@ -35,21 +36,31 @@ def validate_host(value: Any) -> str:
 
 
 def network_route() -> dict[str, Any]:
-    route = command(["ip", "-j", "route", "show", "default"])
-    try:
-        routes = __import__("json").loads(route.stdout) if route.returncode == 0 else []
-    except ValueError:
-        routes = []
+    routes = []
+    ip_binary = shutil.which("ip")
+    if ip_binary:
+        route = command([ip_binary, "-j", "route", "show", "default"])
+        try:
+            routes = __import__("json").loads(route.stdout) if route.returncode == 0 else []
+        except ValueError:
+            routes = []
     resolvers = []
-    try:
-        for line in Path("/etc/resolv.conf").read_text(encoding="utf-8", errors="replace").splitlines():
-            match = re.match(r"\s*nameserver\s+(\S+)", line)
-            if match:
-                resolvers.append(match.group(1))
-    except OSError:
-        pass
+    candidates = [Path(os.environ["NEXTHIRA_RESOLV_CONF"])] if os.environ.get("NEXTHIRA_RESOLV_CONF") else []
+    prefix = os.environ.get("PREFIX")
+    if prefix:
+        candidates.append(Path(prefix) / "etc" / "resolv.conf")
+    candidates.append(Path("/etc/resolv.conf"))
+    for candidate in candidates:
+        try:
+            for line in candidate.read_text(encoding="utf-8", errors="replace").splitlines():
+                match = re.match(r"\s*nameserver\s+(\S+)", line)
+                if match and match.group(1) not in resolvers:
+                    resolvers.append(match.group(1))
+            if resolvers:
+                break
+        except OSError:
+            continue
     return {"default_routes": routes, "dns_servers": resolvers}
-
 
 def ping_host(host: str) -> dict[str, Any]:
     host = validate_host(host)
@@ -64,7 +75,10 @@ def ping_host(host: str) -> dict[str, Any]:
 
 def dns_lookup(host: str) -> dict[str, Any]:
     host = validate_host(host)
-    result = command(["getent", "ahosts", host], timeout=8)
+    getent = shutil.which("getent")
+    if not getent:
+        raise HTTPException(503, "getent is not available in this OS environment.")
+    result = command([getent, "ahosts", host], timeout=8)
     rows = []
     for line in result.stdout.splitlines():
         parts = line.split()
