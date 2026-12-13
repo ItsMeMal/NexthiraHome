@@ -111,7 +111,7 @@ EOF
 if is_termux; then
   echo "[NexthiraHome] Android / Termux detected."
   pkg update -y
-  pkg install -y python clang make git procps iproute2 inetutils
+  pkg install -y python bash clang make git procps iproute2 inetutils
   APP_DIR="$HOME/.local/share/nexthira-home/app"
   CONFIG_DIR="$HOME/.config/nexthira-home"
   DATA_DIR="$HOME/.local/share/nexthira-home"
