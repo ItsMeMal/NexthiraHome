@@ -23,7 +23,7 @@ jobs:
       - name: Install backend dependencies
         run: python -m pip install -r requirements.txt
       - name: Check installer shell syntax
-        run: bash -n install.sh
+        run: bash -n install.sh install-curl.sh
       - name: Check Python syntax
         run: python -m compileall -q nexthira_home
       - name: Check backend import
