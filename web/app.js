@@ -658,7 +658,7 @@ async function loadSystem() {
     }).join("");
   const gatedPages = {
     storage:"storage_management",services:"service_management",logs:"system_logs",
-    apps:"app_store",databases:"database_management",users:"user_management"
+    apps:"app_store",databases:"database_management",users:"user_management",terminal:"terminal"
   };
   Object.entries(gatedPages).forEach(([page,key]) => {
     const item = document.querySelector('.nav-item[data-page="' + page + '"]');
