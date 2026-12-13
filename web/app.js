@@ -626,7 +626,7 @@ async function loadAppUpdate(force) {
     else if (data.error) $("#app-update-summary").textContent = "Update check failed: " + data.error;
     else if (!data.installed_build_known) $("#app-update-summary").textContent = "Installed build is unknown. Re-run install.sh from a Git clone to register this build.";
     else $("#app-update-summary").textContent = "NexthiraHome is up to date.";
-    $("#app-update-command").textContent = data.update_available ? "cd /path/to/NexthiraHome\n" + data.update_command : data.update_command;
+    $("#app-update-command").textContent = data.update_available && !String(data.update_command || "").startsWith("git -C ") ? "cd /path/to/NexthiraHome\n" + data.update_command : data.update_command;
     $("#app-update-command").classList.toggle("hidden", !data.update_available);
   } catch(error) { $("#app-update-summary").textContent = error.message; }
 }
