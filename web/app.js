@@ -633,7 +633,6 @@ async function loadAppUpdate(force) {
 
 async function loadSystem() {
   const d = await api("/api/system/info");
-  await loadAppUpdate();
   const p = d.platform || {};
   const pretty = p.os_name || (d.os_release.match(/PRETTY_NAME="([^"]+)"/) || [,"Unknown OS"])[1];
   const rows = [
@@ -678,6 +677,8 @@ async function loadSystem() {
   const userCapability = capabilities.user_management || {};
   const addUser = $("#add-user-open");
   if (addUser) addUser.disabled = userCapability.supported !== true;
+  const accessLevel = $("#access-level");
+  if (accessLevel) accessLevel.textContent = p.is_root ? "ROOT ACCESS" : "UNPRIVILEGED";
   $("#kernel-value").textContent = d.kernel; $("#footer-kernel").textContent = d.kernel; $("#terminal-host").textContent = d.hostname; $("#host-platform").textContent = pretty;
 }
 async function refreshAll() {
@@ -866,6 +867,8 @@ async function appRuntimeAction() {
 async function navigate(page, options) {
   options = options || {};
   if (!ROUTABLE_PAGES.has(page) || !$("#page-" + page)) page = "overview";
+  const requestedNav = document.querySelector('.nav-item[data-page="' + page + '"]');
+  if (requestedNav && requestedNav.classList.contains("hidden")) page = "overview";
   if (options.updateUrl !== false) {
     const route = page === "files"
       ? "#/files?path=" + encodeURIComponent(state.filePath || "/")
@@ -892,7 +895,7 @@ async function navigate(page, options) {
     if (page === "logs") await loadLogs();
     if (page === "users") await loadUsers();
     if (page === "databases") await loadDatabases();
-    if (page === "settings") { await loadSystem(); await pollUpdate(); }
+    if (page === "settings") { await loadSystem(); await loadAppUpdate(); await pollUpdate(); }
     if (page === "terminal") {
       connectTerminal();
       requestAnimationFrame(fitTerminal);
@@ -1181,7 +1184,7 @@ setInterval(() => { $("#clock").textContent = new Date().toLocaleTimeString([], 
 setInterval(() => { if (state.page === "overview" && !$("#app-view").classList.contains("hidden")) refreshAll(); }, 5000);
 setInterval(() => { if (state.page === "network" && !$("#app-view").classList.contains("hidden")) loadNetworkDiagnostics().catch(error => toast(error.message,true)); }, 5000);
 setInterval(() => { if (state.page === "monitoring" && !$("#app-view").classList.contains("hidden")) loadMonitoring().catch(error => toast(error.message,true)); }, 30000);
-(async function init() { try { await api("/api/session"); showApp(); const route = readRoute(); await navigate(route.page, {updateUrl:false, filePath:route.filePath}); } catch(_) { showLogin(); } })();
+(async function init() { try { await api("/api/session"); showApp(); await loadSystem(); const route = readRoute(); await navigate(route.page, {updateUrl:false, filePath:route.filePath}); } catch(_) { showLogin(); } })();
 
 $("#file-refresh").addEventListener("click",()=>loadFiles(state.filePath).catch(e=>toast(e.message,true)));
 $("#file-go").addEventListener("click",()=>loadFiles($("#file-path-input").value).catch(e=>toast(e.message,true)));
