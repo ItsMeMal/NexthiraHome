@@ -383,11 +383,16 @@ async def unmount_storage(request: Request):
 
 def resolve_directory(raw_path: str) -> Path:
     candidate = Path(raw_path or "/").expanduser()
-    if not candidate.is_absolute(): candidate = Path("/") / candidate
+    home = Path.home().resolve()
+    if os_compat.detect_environment()["is_termux"] and candidate == Path("/"):
+        candidate = home
+    if not candidate.is_absolute(): candidate = (home if os_compat.detect_environment()["is_termux"] else Path("/")) / candidate
     try: resolved = candidate.resolve(strict=True)
     except FileNotFoundError: raise HTTPException(404, "Directory not found.")
     except OSError as exc: raise HTTPException(400, str(exc))
     if not resolved.is_dir(): raise HTTPException(400, "Path is not a directory.")
+    if os_compat.detect_environment()["is_termux"] and resolved != home and home not in resolved.parents:
+        raise HTTPException(403, "Termux file access is restricted to the application user home directory.")
     return resolved
 
 def safe_filename(name: str) -> str:
@@ -586,7 +591,7 @@ async def create_user(request: Request):
         raise HTTPException(400, "Use a password with at least 12 characters.")
     if any(u["username"] == username for u in list_users()):
         raise HTTPException(409, "Username already exists.")
-    result = command(["useradd", "--create-home", "--shell", "/bin/bash", username])
+    result = command(["useradd", "--create-home", "--shell", TERMINAL_SHELL, username])
     if result.returncode:
         raise HTTPException(400, result.stderr.strip() or "Could not create user.")
     set_pass = subprocess.run(["chpasswd"], input=f"{username}:{password}\n", capture_output=True, text=True)
@@ -594,7 +599,13 @@ async def create_user(request: Request):
         command(["userdel", "--remove", username])
         raise HTTPException(400, set_pass.stderr.strip() or "Could not set password.")
     if admin:
-        command(["usermod", "-aG", "sudo", username])
+        group_name = "wheel" if os_compat.detect_environment()["os_family"] in {"fedora", "arch", "alpine"} else "sudo"
+        try:
+            grp.getgrnam(group_name)
+        except KeyError:
+            command(["userdel", "--remove", username])
+            raise HTTPException(409, f"Administrative group {group_name} is not configured on this OS.")
+        command(["usermod", "-aG", group_name, username])
     return {"ok": True, "username": username, "admin": admin}
 
 
@@ -713,7 +724,7 @@ async def terminal(websocket: WebSocket):
     master, slave = pty.openpty()
     fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
     try:
-        shell = TERMINAL_SHELL if Path(TERMINAL_SHELL).exists() else "/bin/bash"
+        shell = TERMINAL_SHELL if Path(TERMINAL_SHELL).exists() else (shutil.which("sh") or "/bin/sh")
         env = os.environ.copy()
         env.update({"TERM": "xterm-256color", "COLORTERM": "truecolor"})
         # Avoid login profiles: Armbian first-login hooks can relaunch account setup.
