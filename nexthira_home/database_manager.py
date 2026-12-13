@@ -10,11 +10,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from . import os_compat
 from fastapi.responses import FileResponse
 
 BACKUP_DIR = Path(os.environ.get("NEXTHIRA_DATABASE_BACKUP_DIR", "/var/backups/nexthira-home/databases"))
-INSTALL_LOG = Path("/var/log/nexthira-home-database-install.log")
+INSTALL_LOG = Path(os.environ.get("NEXTHIRA_DATABASE_INSTALL_LOG", str(Path(os.environ.get("NEXTHIRA_LOG_DIR", "/var/log/nexthira-home")) / "database-install.log")))
 INSTALL_STATE: dict[str, Any] = {"pid": None, "engine": None}
 MANAGED_START = "# BEGIN NEXTHIRA HOME MANAGED REMOTE ACCESS"
 MANAGED_END = "# END NEXTHIRA HOME MANAGED REMOTE ACCESS"
@@ -672,7 +674,13 @@ def build_database_router(
     require_post_origin: Callable[[Request], None],
     json_body: Callable[[Any], dict[str, Any]],
 ) -> APIRouter:
-    router = APIRouter(prefix="/api/databases")
+    def require_database_adapter(request: Request) -> None:
+        require_auth(request)
+        capability = os_compat.detect_environment()["capabilities"]["database_management"]
+        if not capability["supported"]:
+            raise HTTPException(409, capability["reason"])
+
+    router = APIRouter(prefix="/api/databases", dependencies=[Depends(require_database_adapter)])
 
     @router.get("")
     async def database_overview(request: Request):
