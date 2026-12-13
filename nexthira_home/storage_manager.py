@@ -10,6 +10,8 @@ from typing import Any, Callable
 
 from fastapi import APIRouter, HTTPException, Request
 
+from . import os_compat
+
 FSTAB = Path("/etc/fstab")
 FSTAB_MARK = "# nexthira-home:"
 MANAGED_ROOT = Path("/mnt")
@@ -198,12 +200,18 @@ def build_storage_router(require_auth: Callable[[Request], None], require_post_o
     @router.get("/smart")
     async def storage_smart(request: Request, device: str):
         require_auth(request)
+        capability = os_compat.detect_environment()["capabilities"]["smart_health"]
+        if not capability["supported"]:
+            raise HTTPException(409, capability["reason"])
         return smart_summary(device)
 
     @router.post("/mount-config")
     async def storage_mount_config(request: Request):
         require_auth(request)
         require_post_origin(request)
+        capability = os_compat.detect_environment()["capabilities"]["storage_management"]
+        if not capability["supported"]:
+            raise HTTPException(409, capability["reason"])
         return manage_mount(json_body(await request.json()))
 
     return router
