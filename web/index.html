@@ -402,6 +402,25 @@
       transition: stroke-dashoffset 720ms var(--ease-fluid), stroke 280ms ease;
     }
 
+    /* Navigation visibility is controlled locally, not by Tailwind CDN utilities. */
+    .desktop-navbar {
+      display: flex !important;
+      flex: 1 1 auto;
+      justify-content: center;
+      align-items: center;
+      min-width: 0;
+      margin-inline: clamp(10px, 2vw, 30px);
+    }
+    .mobile-dock { display: none !important; }
+    @media (max-width: 1199px) {
+      .desktop-navbar { gap: 0 !important; margin-inline: 8px; }
+      .desktop-navbar .nav-pill { padding-inline: .62rem; font-size: 12px; }
+    }
+    @media (max-width: 1023px) {
+      .desktop-navbar { display: none !important; }
+      .mobile-dock { display: grid !important; }
+    }
+
     /* Pill navigasi atas */
     .nav-pill {
       display: inline-flex;
@@ -781,7 +800,7 @@
         </div>
 
         <!-- Navigasi Pill Tengah (Desktop >= 1024px) -->
-        <nav class="hidden lg:flex items-center gap-0.5 p-1 rounded-full border" style="background: var(--surface-2); border-color: var(--line-soft);" aria-label="Menu Utama">
+        <nav class="desktop-navbar items-center gap-0.5 p-1 rounded-full border" style="background: var(--surface-2); border-color: var(--line-soft);" aria-label="Menu Utama">
           <button type="button" class="nav-pill active" data-page="overview"><svg class="icon !w-4 !h-4"><use href="#i-home"/></svg>Beranda</button>
           <button type="button" class="nav-pill" data-page="apps"><svg class="icon !w-4 !h-4"><use href="#i-grid"/></svg>Aplikasi</button>
           <button type="button" class="nav-pill" data-page="files"><svg class="icon !w-4 !h-4"><use href="#i-folder"/></svg>File</button>
@@ -1675,7 +1694,7 @@
     </footer>
 
     <!-- NAVIGASI BAWAH MOBILE (FLOATING PILL DOCK) -->
-    <nav class="lg:hidden fixed inset-x-3 z-30 mob-dock grid grid-cols-5 h-[66px]"
+    <nav class="mobile-dock fixed inset-x-3 z-30 mob-dock grid grid-cols-5 h-[66px]"
          style="bottom: calc(12px + env(safe-area-inset-bottom));"
          aria-label="Menu Mobile">
       <button type="button" data-mob="overview" class="mob-btn active"><svg class="icon !w-5 !h-5"><use href="#i-home"/></svg><span>Beranda</span></button>
