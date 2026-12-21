@@ -43,12 +43,14 @@ async function api(path, options) {
   return data;
 }
 function showLogin() {
+  document.body.classList.remove("nexthira-session-active");
   $("#app-view").classList.add("hidden");
   $("#login-view").classList.remove("hidden");
   if (state.terminal) { state.terminal.close(); state.terminal = null; }
   $("#login-password").focus();
 }
 function showApp() {
+  document.body.classList.add("nexthira-session-active");
   $("#login-view").classList.add("hidden");
   $("#app-view").classList.remove("hidden");
   refreshAll();
