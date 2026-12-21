@@ -1,6 +1,6 @@
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
-const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false };
+const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL" };
 
 function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
 
@@ -158,13 +158,12 @@ function initShell() {
   window.addEventListener("resize", drawOverviewChart);
 }
 
-function setRing(selector, value) {
-  const element = $(selector);
-  if (!element) return;
-  const circumference = 2 * Math.PI * 33;
-  const percent = Math.max(0, Math.min(100, Number(value || 0)));
-  element.style.strokeDasharray = String(circumference);
-  element.style.strokeDashoffset = String(circumference * (1 - percent / 100));
+function setRing(selector,value,color){
+ const element=$(selector);if(!element)return;
+ const circumference=2*Math.PI*33,percent=Math.max(0,Math.min(100,Number(value||0)));
+ element.style.strokeDasharray=String(circumference);
+ element.style.strokeDashoffset=String(circumference*(1-percent/100));
+ if(color)element.setAttribute("stroke",color);
 }
 function drawOverviewChart() {
   const canvas = $("#ov-chart-canvas");
@@ -208,35 +207,83 @@ function drawSpark(id, values) {
   const points = values.map((v, i) => (i ? "L" : "M") + (i * 180 / (values.length - 1)).toFixed(1) + " " + (28 - ((v - min) / (max - min || 1)) * 22).toFixed(1));
   $(id).setAttribute("d", points.join(" "));
 }
-function renderOverview(d) {
-  $("#sidebar-host").textContent = d.hostname;
-  $("#host-name").textContent = d.hostname;
-  $("#terminal-host").textContent = d.hostname;
-  $("#host-platform").textContent = d.platform + " · " + d.architecture;
-  $("#cpu-value").textContent = Math.round(d.cpu.percent);
-  $("#cpu-cores").textContent = d.cpu.cores + " logical cores";
-  setBar("#cpu-bar", d.cpu.percent);
-  $("#memory-value").textContent = Math.round(d.memory.percent);
-  $("#memory-detail").textContent = bytes(d.memory.used) + " / " + bytes(d.memory.total);
-  setBar("#memory-bar", d.memory.percent);
-  $("#temperature-value").textContent = d.temperature == null ? "—" : Number(d.temperature).toFixed(1);
-  $("#temperature-state").textContent = d.temperature == null ? "Sensor unavailable" : d.temperature < 65 ? "Thermal state · normal" : d.temperature < 80 ? "Thermal state · warm" : "Thermal state · high";
-  $("#temperature-indicator").style.background = d.temperature == null ? "#708090" : d.temperature < 65 ? "var(--cyan)" : d.temperature < 80 ? "var(--amber)" : "var(--red)";
-  $("#disk-value").textContent = Math.round(d.root_disk.percent);
-  $("#disk-detail").textContent = bytes(d.root_disk.free) + " available";
-  setBar("#disk-bar", d.root_disk.percent);
-  setRing("#ring-cpu", d.cpu.percent);
-  setRing("#ring-mem", d.memory.percent);
-  setRing("#ring-disk", d.root_disk.percent);
-  setRing("#ring-temp", d.temperature == null ? 0 : Math.min(100, Math.max(0, d.temperature)));
-  $("#uptime-value").textContent = duration(d.uptime_seconds);
-  $("#core-count").textContent = d.cpu.cores;
-  $("#architecture-value").textContent = d.architecture;
-  $("#last-updated").textContent = "Updated " + new Date().toLocaleTimeString();
-  $("#sidebar-led").classList.remove("offline");
-  state.cpu.push(d.cpu.percent); state.cpu = state.cpu.slice(-18);
-  state.memory.push(d.memory.percent); state.memory = state.memory.slice(-18);
-  drawSpark("#cpu-spark", state.cpu); drawSpark("#memory-spark", state.memory); drawOverviewChart();
+
+function getTimeGreeting(){
+ const hour=new Date().getHours();
+ if(hour<4)return "Belum tidur ya";
+ if(hour<11)return "Selamat pagi";
+ if(hour<15)return "Selamat siang";
+ if(hour<18)return "Selamat sore";
+ return "Selamat malam";
+}
+function updateGreeting(data){
+ const title=$("#greeting-title");if(!title)return;
+ const temp=data&&data.temperature!=null?Number(data.temperature):47;
+ const cpu=data&&data.cpu?Number(data.cpu.percent):20;
+ const mem=data&&data.memory?Number(data.memory.percent):45;
+ let tail="server kamu santai",mood="Semua lancar",tone="pill-ok";
+ if(temp>=75){tail="server agak panas nih";mood="Perlu dicek";tone="pill-bad";}
+ else if(cpu>=85||mem>=88){tail="server lagi kerja keras";mood="Beban tinggi";tone="pill-warn";}
+ else if(cpu>=60){tail="server lagi lumayan sibuk";mood="Agak ramai";tone="pill-warn";}
+ title.innerHTML=getTimeGreeting()+", "+tail+' <span class="wave-hand">👋</span>';
+ title.dataset.initialized="true";
+ const pill=$("#hero-status-pill");
+ if(pill){pill.className="pill "+tone;pill.innerHTML='<span class="live-ping" style="color:currentColor;transform:scale(.8);"></span><span>'+mood+'</span>';}
+}
+function sparkSvgPath(values,color){
+ const data=(values||[]).slice(-14);if(data.length<2)return "";
+ const max=Math.max(...data,30),min=Math.min(...data,0),span=Math.max(10,max-min),w=70,h=26,p=2;
+ const points=data.map((v,i)=>({x:p+(i/(data.length-1))*(w-p*2),y:h-p-((v-min)/span)*(h-p*2)}));
+ let path="M"+points[0].x.toFixed(1)+" "+points[0].y.toFixed(1);
+ for(let i=0;i<points.length-1;i++){
+  const cx=((points[i].x+points[i+1].x)/2).toFixed(1),cy=((points[i].y+points[i+1].y)/2).toFixed(1);
+  path+=" Q"+points[i].x.toFixed(1)+" "+points[i].y.toFixed(1)+" "+cx+" "+cy;
+ }
+ path+=" L"+points[points.length-1].x.toFixed(1)+" "+points[points.length-1].y.toFixed(1);
+ const last=points[points.length-1];
+ return '<path d="'+path+'" fill="none" stroke="'+color+'" stroke-width="2" stroke-linecap="round" opacity=".88"/><circle cx="'+last.x.toFixed(1)+'" cy="'+last.y.toFixed(1)+'" r="2.6" fill="'+color+'"/>';
+}
+function renderMiniSparks(){
+ const accent=getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()||"#3B82F6";
+ const cpu=$("#spark-cpu"),mem=$("#spark-mem");
+ if(cpu)cpu.innerHTML=sparkSvgPath(state.cpu,accent);
+ if(mem)mem.innerHTML=sparkSvgPath(state.memory,"#0EA5E9");
+}
+function renderOverview(d){
+ state.lastOverview=d;
+ $("#topbar-host").textContent=d.hostname;
+ $("#sidebar-host").textContent=d.hostname;
+ $("#host-name").textContent=d.hostname;
+ $("#login-host-hint").textContent=d.hostname;
+ $("#terminal-host").textContent=d.hostname;
+ $("#host-platform").textContent=d.platform;
+ $("#uptime-value").textContent=duration(d.uptime_seconds);
+ $("#cpu-cores").textContent=d.cpu.cores+" core";
+ $("#core-count").textContent=d.cpu.cores;
+ $("#architecture-value").textContent=d.architecture;
+ $("#last-updated").textContent=new Date().toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
+ const cpu=Math.round(d.cpu.percent),mem=Math.round(d.memory.percent);
+ const temp=d.temperature==null?null:Number(d.temperature),disk=Math.round(d.root_disk.percent);
+ $("#cpu-value").textContent=cpu;
+ $("#cpu-mood").textContent=cpu<40?"Santai":cpu<75?"Lumayan":"Padat";
+ $("#memory-value").textContent=mem;
+ $("#mem-mood").textContent=mem<60?"Lega":mem<82?"Sedang":"Penuh";
+ $("#memory-detail").textContent=bytes(d.memory.used)+" / "+bytes(d.memory.total);
+ $("#temperature-value").textContent=temp==null?"—":temp.toFixed(1);
+ $("#temperature-state").textContent=temp==null?"Tidak ada":temp<58?"Adem":temp<72?"Hangat":"Panas nih";
+ $("#temperature-indicator").style.background=temp==null?"#708090":temp<58?"#22C55E":temp<72?"#F59E0B":"#EF4444";
+ $("#disk-value").textContent=disk;
+ $("#disk-mood").textContent=disk<65?"Lega":disk<85?"Cukup":"Hampir penuh";
+ $("#disk-detail").textContent=bytes(d.root_disk.free)+" tersisa";
+ setRing("#ring-cpu",cpu,cpu>80?"#EF4444":"var(--accent)");
+ setRing("#ring-mem",mem,mem>85?"#EF4444":"#0EA5E9");
+ setRing("#ring-temp",temp==null?0:Math.min(100,Math.max(8,((temp-25)/60)*100)),temp==null?"#708090":temp<58?"#22C55E":temp<72?"#F59E0B":"#EF4444");
+ setRing("#ring-disk",disk,disk>85?"#EF4444":disk>70?"#F59E0B":"#22C55E");
+ updateGreeting(d);
+ state.cpu.push(cpu);state.cpu=state.cpu.slice(-24);
+ state.memory.push(mem);state.memory=state.memory.slice(-24);
+ renderMiniSparks();drawOverviewChart();
+ $("#sidebar-led").classList.remove("offline");
 }
 function renderNetwork(d){
  const entries=(d.interfaces||[]).filter(x=>x.name!=="lo");
@@ -266,11 +313,20 @@ function renderServiceList(){
  $("#service-list").innerHTML=rows.map(s=>{const active=s.active==="active",v=serviceVisual(s.name);return '<div class="px-5 py-4 flex flex-wrap items-center justify-between gap-3 hover:bg-[var(--surface-2)] transition-colors"><div class="flex items-center gap-3.5 min-w-0 flex-1"><span class="w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0" style="background:'+v.bg+';color:'+v.fg+';"><svg class="icon !w-4 !h-4"><use href="#'+v.icon+'"/></svg></span><div class="min-w-0"><div class="flex items-center gap-2"><strong class="text-[14.5px]">'+esc(s.name.replace(/\.service$/,""))+'</strong><span class="pill '+(active?"pill-ok":"pill-muted")+'">'+(active?"Jalan":"Mati")+'</span></div><div class="text-[12.5px] mt-0.5 truncate" style="color:var(--text-3);">'+esc(s.description)+'</div></div></div><div class="flex items-center gap-2"><button class="btn btn-sm" data-service-action="restart" data-unit="'+esc(s.name)+'">Restart</button><button class="toggle-btn '+(active?"on":"")+'" data-service-action="'+(active?"stop":"start")+'" data-unit="'+esc(s.name)+'" aria-label="'+(active?"Matikan ":"Nyalakan ")+esc(s.name)+'"></button></div></div>';}).join("")||'<div class="p-10 text-center text-[13.5px]" style="color:var(--text-3);">Nggak ada servis yang cocok.</div>';
  bindServiceButtons("#service-list");
 }
-function renderProcesses(processes, target) {
-  state.processes = processes;
-  const query = target === "#overview-processes" ? "" : ($("#process-search").value || "").toLowerCase();
-  const rows = processes.filter(p => (p.name + " " + p.user + " " + p.pid).toLowerCase().includes(query)).slice(0, target === "#overview-processes" ? 6 : 30);
-  $(target).innerHTML = rows.map(p => '<tr><td>' + esc(p.name || "—") + '</td><td><span class="mono">' + p.pid + '</span></td><td>' + esc(p.user) + '</td><td>' + bytes(p.memory) + '</td><td><span class="state-pill ' + (p.status === "running" ? "" : "inactive") + '">' + esc(p.status) + '</span></td></tr>').join("") || '<tr><td colspan="5" class="loading-row">No processes found.</td></tr>';
+function renderProcesses(processes,target){
+ state.processes=processes||[];
+ const compact=target==="#overview-processes";
+ const query=compact?"":($("#process-search").value||"").toLowerCase();
+ const rows=state.processes.filter(p=>(p.name+" "+p.user+" "+p.pid).toLowerCase().includes(query)).slice(0,compact?5:30);
+ const maxMemory=Math.max(1,...state.processes.map(p=>Number(p.memory||0)));
+ $(target).innerHTML=rows.map(p=>{
+  const share=Math.max(8,Math.round((Number(p.memory||0)/maxMemory)*100));
+  const memory='<div class="min-w-[82px]"><div class="tabular font-semibold text-[12.5px]">'+bytes(p.memory)+'</div><div class="h-1.5 rounded-full mt-1 overflow-hidden" style="background:var(--surface-2);"><i class="block h-full rounded-full" style="width:'+share+'%;background:var(--accent);"></i></div></div>';
+  const status='<span class="pill '+(p.status==="running"?"pill-ok":"pill-muted")+'">'+(p.status==="running"?"Aktif":"Tidur")+'</span>';
+  return compact
+   ? '<tr><td style="color:var(--text);"><strong class="font-semibold">'+esc(p.name||"—")+'</strong></td><td>'+memory+'</td><td>'+status+'</td></tr>'
+   : '<tr><td style="color:var(--text);"><strong class="font-semibold">'+esc(p.name||"—")+'</strong></td><td class="tabular font-mono">'+p.pid+'</td><td>'+esc(p.user)+'</td><td>'+memory+'</td><td>'+status+'</td></tr>';
+ }).join("")||(compact?'<tr><td colspan="3" class="loading-row">Belum ada proses.</td></tr>':'<tr><td colspan="5" class="loading-row">Tidak ada proses yang cocok.</td></tr>');
 }
 function renderUsers(users){
  $("#user-list").innerHTML=(users||[]).map((u,i)=>{const admin=u.uid===0||(u.groups||[]).includes("sudo"),protectedUser=u.uid===0||u.username==="mallssz",actions=protectedUser?'<span class="pill pill-muted">Dilindungi</span>':'<div class="flex flex-wrap gap-1.5"><button class="btn btn-sm" data-user-action="lock" data-user="'+esc(u.username)+'">Kunci</button><button class="btn btn-sm" data-user-action="unlock" data-user="'+esc(u.username)+'">Buka</button><button class="btn btn-sm btn-danger" data-user-action="delete" data-user="'+esc(u.username)+'">Hapus</button></div>';return '<div class="px-5 py-4 flex flex-wrap justify-between items-center gap-3 text-[13.5px] hover:bg-[var(--surface-2)] transition-colors"><div class="flex items-center gap-3.5 min-w-0"><span class="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-[13px] shrink-0" style="background:'+AVATAR_GRADS[i%AVATAR_GRADS.length]+';box-shadow:inset 0 1px 0 rgba(255,255,255,.35);">'+esc((u.username||"?").slice(0,2).toUpperCase())+'</span><div class="min-w-0"><div class="flex flex-wrap items-center gap-2"><strong>'+esc(u.username)+'</strong><span class="pill '+(admin?"pill-accent":"pill-muted")+'">'+(admin?"Admin":"Biasa")+'</span></div><div class="text-[12px] truncate" style="color:var(--text-3);">UID '+u.uid+' • '+esc(u.home)+' • '+esc(String(u.shell||"").split("/").pop())+'</div></div></div>'+actions+'</div>';}).join("")||'<div class="p-10 text-center text-[13.5px]" style="color:var(--text-3);">Belum ada akun lokal.</div>';
@@ -374,10 +430,23 @@ async function loadStorage() {
   const d = await api("/api/storage"); renderStorage(d.devices || []); renderOverviewStorage(d.devices || []);
 }
 async function loadServices() { const d = await api("/api/services"); renderServices(d.services || []); }
-async function loadProcesses() { const d = await api("/api/processes"); renderProcesses(d.processes || [], "#process-list"); }
-async function loadLogs() {
-  const d = await api("/api/logs?lines=" + $("#log-lines").value);
-  $("#log-output").textContent = d.lines.join("\n") || "No journal entries returned.";
+async function loadProcesses(){
+ const data=await api("/api/processes");
+ renderProcesses(data.processes||[],"#process-list");
+}
+async function loadLogs(){
+ const data=await api("/api/logs?lines="+$("#log-lines").value);
+ state.logLines=data.lines||[];
+ renderFilteredLogs();
+}
+function renderFilteredLogs(){
+ const lines=state.logLevel==="ALL"?state.logLines:state.logLines.filter(line=>line.toUpperCase().includes(state.logLevel));
+ $("#log-output").innerHTML=lines.map(line=>{
+  const error=line.includes("ERROR"),warning=line.includes("WARN"),info=line.includes("INFO");
+  const bg=error?"rgba(239,68,68,.14)":warning?"rgba(245,158,11,.14)":info?"rgba(34,197,94,.12)":"rgba(255,255,255,.06)";
+  const fg=error?"#F87171":warning?"#FBBF24":info?"#4ADE80":"#E5E7EB";
+  return '<div class="px-3 py-2 rounded-xl" style="background:'+bg+';color:'+fg+';">'+esc(line)+'</div>';
+ }).join("")||'<div class="p-6 text-center" style="color:#9CA3AF;">Tidak ada baris log yang cocok.</div>';
 }
 async function loadUsers() { const d = await api("/api/users"); renderUsers(d.users || []); }
 
@@ -887,6 +956,16 @@ $("#process-refresh").addEventListener("click", loadProcesses);
 $("#process-search").addEventListener("input", () => renderProcesses(state.processes, "#process-list"));
 $("#logs-refresh").addEventListener("click", loadLogs);
 $("#log-lines").addEventListener("change", loadLogs);
+$("#log-level-group").addEventListener("click",event=>{
+ const button=event.target.closest("[data-lvl]");if(!button)return;
+ state.logLevel=button.dataset.lvl;
+ $$("#log-level-group [data-lvl]").forEach(item=>{
+  item.classList.toggle("btn-primary",item.dataset.lvl===state.logLevel);
+  item.classList.toggle("btn-ghost",item.dataset.lvl!==state.logLevel);
+ });
+ renderFilteredLogs();
+});
+
 $("#users-refresh").addEventListener("click", loadUsers);
 $("#run-update").addEventListener("click", startUpdate);
 $("#password-form").addEventListener("submit", async e => {
