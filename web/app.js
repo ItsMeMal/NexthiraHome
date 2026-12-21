@@ -723,7 +723,7 @@ async function refreshAll() {
     renderNetwork(results[2]); renderServices(results[3].services || []); renderProcesses(results[4].processes || [], "#overview-processes");
   } catch(e) { $("#sidebar-led").classList.add("offline"); toast(e.message, true); }
 }
-const ROUTABLE_PAGES = new Set(["overview","storage","network","monitoring","files","services","processes","logs","terminal","apps","databases","backups","users","settings"]);
+const ROUTABLE_PAGES = new Set(["overview","storage","network","proxmox","lan","monitoring","files","services","processes","logs","terminal","apps","databases","backups","users","settings"]);
 function readRoute() {
   const raw = location.hash.replace(/^#\/?/, "");
   const [pagePart, queryPart] = raw.split("?");
@@ -858,6 +858,80 @@ async function appRuntimeAction() {
   } catch(error) { toast(error.message, true); }
 }
 
+
+async function loadProxmoxData(){
+  const data=await api("/api/proxmox/overview");
+  const connections=data.connections||[],guests=data.guests||[];
+  $("#proxmox-connection-count").textContent=connections.length+" server";
+  $("#proxmox-guest-count").textContent=guests.length+" guest";
+  $("#proxmox-connection-list").innerHTML=connections.map(connection=>{
+    const connected=connection.connected===true;
+    return '<div class="px-5 py-4 flex flex-wrap items-center justify-between gap-3"><div class="min-w-0 flex-1"><div class="flex items-center gap-2 flex-wrap"><strong class="text-[14px]">'+esc(connection.label)+'</strong><span class="pill '+(connected?"pill-ok":"pill-bad")+'">'+(connected?"Terhubung":"Gagal terhubung")+'</span></div><div class="font-mono text-[11.5px] mt-1 truncate" style="color:var(--text-3);">'+esc(connection.url)+' · '+esc(connection.token_id)+'</div>'+(connection.error?'<p class="text-[12px] mt-1" style="color:var(--bad);">'+esc(connection.error)+'</p>':'<p class="text-[12px] mt-1" style="color:var(--text-3);">'+Number(connection.guest_count||0)+' VM / LXC terdeteksi</p>')+'</div><button type="button" class="btn btn-sm btn-danger" data-proxmox-remove="'+esc(connection.id)+'">Hapus</button></div>';
+  }).join("")||'<div class="p-5 text-[13px]" style="color:var(--text-3);">Belum ada server Proxmox. Tambahkan koneksi di formulir.</div>';
+  $("#proxmox-guest-list").innerHTML=guests.map(guest=>{
+    const running=guest.status==="running",stopped=guest.status==="stopped";
+    const statusClass=running?"pill-ok":stopped?"pill-muted":"pill-warn";
+    const statusLabel=running?"Running":stopped?"Stopped":String(guest.status||"Unknown");
+    let actions="";
+    if(stopped) actions='<button type="button" class="btn btn-sm btn-primary" data-proxmox-action="start" data-id="'+esc(guest.connection_id)+'" data-node="'+esc(guest.node)+'" data-type="'+esc(guest.type)+'" data-vmid="'+esc(guest.vmid)+'">Start</button>';
+    if(running) actions='<button type="button" class="btn btn-sm" data-proxmox-action="shutdown" data-id="'+esc(guest.connection_id)+'" data-node="'+esc(guest.node)+'" data-type="'+esc(guest.type)+'" data-vmid="'+esc(guest.vmid)+'">Shutdown</button><button type="button" class="btn btn-sm" data-proxmox-action="reboot" data-id="'+esc(guest.connection_id)+'" data-node="'+esc(guest.node)+'" data-type="'+esc(guest.type)+'" data-vmid="'+esc(guest.vmid)+'">Reboot</button><button type="button" class="btn btn-sm btn-danger" data-proxmox-action="stop" data-id="'+esc(guest.connection_id)+'" data-node="'+esc(guest.node)+'" data-type="'+esc(guest.type)+'" data-vmid="'+esc(guest.vmid)+'">Force stop</button>';
+    const memory=guest.max_memory?bytes(guest.memory)+" / "+bytes(guest.max_memory):"—";
+    const disk=guest.max_disk?bytes(guest.disk)+" / "+bytes(guest.max_disk):"—";
+    return '<div class="px-5 py-4 flex flex-col xl:flex-row xl:items-center gap-3"><div class="flex items-center gap-3 min-w-0 flex-1"><span class="w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0" style="background:'+(guest.type==="lxc"?"var(--ok-soft)":"var(--accent-soft)")+';color:'+(guest.type==="lxc"?"var(--ok)":"var(--accent-text)")+';"><svg class="icon !w-5 !h-5"><use href="#'+(guest.type==="lxc"?"i-box":"i-cpu")+'"/></svg></span><div class="min-w-0"><div class="flex items-center gap-2 flex-wrap"><strong class="text-[14px]">'+esc(guest.name)+'</strong><span class="pill '+statusClass+'">'+esc(statusLabel)+'</span><span class="pill pill-muted">'+(guest.type==="lxc"?"LXC":"VM")+' · '+esc(guest.vmid)+'</span></div><div class="text-[11.5px] mt-1 truncate" style="color:var(--text-3);">'+esc(guest.connection_label)+' · node '+esc(guest.node)+'</div><div class="flex flex-wrap gap-x-3 gap-y-1 mt-1 text-[11.5px] tabular" style="color:var(--text-2);"><span>CPU '+Number(guest.cpu_percent||0).toFixed(1)+'%</span><span>RAM '+esc(memory)+'</span><span>Disk '+esc(disk)+'</span></div></div></div><div class="flex flex-wrap gap-1.5 xl:justify-end">'+actions+'</div></div>';
+  }).join("")||'<div class="p-5 text-[13px]" style="color:var(--text-3);">'+(connections.length?"Belum ada VM atau LXC yang ditemukan.":"Tambahkan server Proxmox untuk mulai melihat VM dan LXC.")+'</div>';
+}
+
+async function loadLanNetworks(){
+  const data=await api("/api/network/lan/networks"),select=$("#lan-network-select"),button=$("#lan-scan-button");
+  const networks=data.networks||[],previous=select.value;
+  select.innerHTML=networks.map(network=>'<option value="'+esc(network.cidr)+'">'+esc(network.cidr)+' · '+esc(network.interface)+' · '+esc(network.address)+'</option>').join("")||'<option value="">Tidak ada subnet lokal yang bisa dipindai</option>';
+  if(networks.some(network=>network.cidr===previous))select.value=previous;
+  button.disabled=!networks.length;
+  if(!networks.length){
+    $("#lan-discovery-status").textContent="Tidak tersedia";
+    $("#lan-scan-summary").textContent="Tidak ada subnet privat /24 atau lebih kecil yang terhubung langsung.";
+    $("#lan-scan-results").innerHTML='<div class="p-5 text-[13px]" style="color:var(--text-3);">Pastikan host memiliki interface IPv4 privat dan perintah iproute2 serta ping terpasang.</div>';
+  }else{
+    $("#lan-discovery-status").textContent=networks.length+" jaringan tersedia";
+  }
+}
+
+async function scanLanDevices(){
+  const cidr=$("#lan-network-select").value,button=$("#lan-scan-button");
+  if(!cidr){toast("Pilih jaringan lokal terlebih dahulu.",true);return;}
+  button.disabled=true;
+  button.textContent="Memindai…";
+  $("#lan-discovery-status").textContent="Sedang memindai";
+  try{
+    const data=await api("/api/network/lan/scan",{method:"POST",body:{cidr}});
+    const devices=data.devices||[];
+    $("#lan-discovery-status").textContent="Pemindaian selesai";
+    $("#lan-scan-summary").textContent="Subnet "+data.network+" · "+Number(data.scanned||0)+" alamat diperiksa";
+    $("#lan-device-count").textContent=devices.length+" perangkat";
+    $("#lan-scan-results").innerHTML=devices.map(device=>{
+      const online=device.online===true,mac=device.mac||"MAC belum diketahui";
+      const wake=!online&&device.mac?'<button type="button" class="btn btn-sm" data-lan-wol="'+esc(device.mac)+'">Wake-on-LAN</button>':"";
+      return '<div class="px-5 py-4 flex flex-wrap items-center justify-between gap-3"><div class="flex items-center gap-3 min-w-0"><span class="w-9 h-9 rounded-[13px] flex items-center justify-center shrink-0" style="background:'+(online?"var(--ok-soft)":"var(--surface-2)")+';color:'+(online?"var(--ok)":"var(--text-3)")+';"><svg class="icon !w-4 !h-4"><use href="#i-'+(online?"wifi":"box")+'"/></svg></span><div class="min-w-0"><div class="flex flex-wrap items-center gap-2"><strong class="font-mono text-[13px]">'+esc(device.ip)+'</strong><span class="pill '+(online?"pill-ok":"pill-muted")+'">'+(online?"Online":"Offline")+'</span></div><div class="text-[11.5px] mt-1 truncate" style="color:var(--text-3);">MAC '+esc(mac)+' · '+esc(device.interface||"")+'</div></div></div><div class="flex flex-wrap items-center gap-2"><span class="text-[11.5px] tabular" style="color:var(--text-3);">'+(device.latency_ms==null?"":Number(device.latency_ms).toFixed(1)+" ms")+'</span>'+wake+'</div></div>';
+    }).join("")||'<div class="p-5 text-[13px]" style="color:var(--text-3);">Tidak ada perangkat yang merespons atau tercatat di neighbor table untuk subnet ini.</div>';
+  }catch(error){
+    $("#lan-discovery-status").textContent="Pemindaian gagal";
+    toast(error.message,true);
+  }finally{
+    button.disabled=false;
+    button.innerHTML='<svg class="icon !w-4 !h-4"><use href="#i-search"/></svg>Pindai perangkat';
+  }
+}
+
+async function wakeLanDevice(mac){
+  const cidr=$("#lan-network-select").value;
+  if(!cidr||!mac)return;
+  if(!confirm("Kirim Wake-on-LAN ke perangkat "+mac+"?"))return;
+  try{
+    const result=await api("/api/network/lan/wake-on-lan",{method:"POST",body:{mac,cidr}});
+    toast("Magic Packet terkirim ke "+result.mac+" melalui "+result.broadcast+".");
+  }catch(error){toast(error.message,true);}
+}
+
 async function navigate(page, options) {
   options = options || {};
   if (!ROUTABLE_PAGES.has(page) || !$("#page-" + page)) page = "overview";
@@ -875,12 +949,14 @@ async function navigate(page, options) {
   if (page === "terminal") window.scrollTo(0, 0);
   $$("[data-page], [data-mob], [data-sheet]").forEach(b => b.classList.toggle("active", (b.dataset.page || b.dataset.mob || b.dataset.sheet) === page));
   $$(".page-view").forEach(v => v.classList.toggle("active", v.id === "page-" + page));
-  const names = {overview:"Overview",storage:"Storage",network:"Network",monitoring:"Monitoring",files:"File manager",services:"Services",processes:"Processes",logs:"System logs",terminal:"Terminal",apps:"App Store",databases:"Databases",backups:"Backup Center",users:"Users",settings:"System"};
+  const names = {overview:"Overview",storage:"Storage",network:"Network",proxmox:"Proxmox Manager",lan:"Perangkat LAN",monitoring:"Monitoring",files:"File manager",services:"Services",processes:"Processes",logs:"System logs",terminal:"Terminal",apps:"App Store",databases:"Databases",backups:"Backup Center",users:"Users",settings:"System"};
   $("#breadcrumb-current").textContent = names[page] || page;
   $("#sidebar")?.classList.remove("open");
   try {
     if (page === "storage") await loadStorage();
     if (page === "network") await loadNetworkDiagnostics();
+    if (page === "proxmox") await loadProxmoxData();
+    if (page === "lan") await loadLanNetworks();
     if (page === "monitoring") await loadMonitoring();
     if (page === "backups") await loadSystemBackups();
     if (page === "files") await loadFiles(options.filePath || state.filePath || "/");
@@ -1102,6 +1178,60 @@ $("#db-backup-list").addEventListener("click", async event => {
       await loadDatabases();
     } catch(error) { toast(error.message, true); }
   }
+});
+
+$("#proxmox-refresh").addEventListener("click", () => loadProxmoxData().catch(error => toast(error.message,true)));
+$("#proxmox-connection-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button=event.currentTarget.querySelector('button[type="submit"]');
+  const payload={
+    label:$("#proxmox-label").value.trim(),
+    url:$("#proxmox-url").value.trim(),
+    token_id:$("#proxmox-token-id").value.trim(),
+    token_secret:$("#proxmox-token-secret").value,
+    verify_tls:$("#proxmox-verify-tls").checked
+  };
+  button.disabled=true;
+  try{
+    await api("/api/proxmox/connections",{method:"POST",body:payload});
+    $("#proxmox-token-secret").value="";
+    $("#proxmox-connection-form").reset();
+    $("#proxmox-verify-tls").checked=true;
+    toast("Server Proxmox berhasil diuji dan disimpan.");
+    await loadProxmoxData();
+  }catch(error){toast(error.message,true);}
+  finally{button.disabled=false;}
+});
+$("#proxmox-connection-list").addEventListener("click",async event=>{
+  const button=event.target.closest("[data-proxmox-remove]");
+  if(!button)return;
+  const id=button.dataset.proxmoxRemove;
+  if(!confirm("Hapus koneksi Proxmox ini dari NexthiraHome?"))return;
+  button.disabled=true;
+  try{
+    await api("/api/proxmox/connections/"+encodeURIComponent(id),{method:"DELETE",body:{}});
+    toast("Koneksi Proxmox dihapus.");
+    await loadProxmoxData();
+  }catch(error){toast(error.message,true);button.disabled=false;}
+});
+$("#proxmox-guest-list").addEventListener("click",async event=>{
+  const button=event.target.closest("[data-proxmox-action]");
+  if(!button)return;
+  const action=button.dataset.proxmoxAction;
+  const verb=action==="start"?"menyalakan":action==="shutdown"?"shutdown":action==="reboot"?"reboot":"force stop";
+  if(!confirm("Jalankan "+verb+" pada "+button.dataset.type.toUpperCase()+" "+button.dataset.vmid+"?"))return;
+  button.disabled=true;
+  const path="/api/proxmox/connections/"+encodeURIComponent(button.dataset.id)+"/guests/"+encodeURIComponent(button.dataset.node)+"/"+encodeURIComponent(button.dataset.type)+"/"+encodeURIComponent(button.dataset.vmid)+"/action";
+  try{
+    await api(path,{method:"POST",body:{action}});
+    toast("Aksi "+verb+" dikirim ke Proxmox.");
+    await loadProxmoxData();
+  }catch(error){toast(error.message,true);button.disabled=false;}
+});
+$("#lan-scan-form").addEventListener("submit",event=>{event.preventDefault();scanLanDevices();});
+$("#lan-scan-results").addEventListener("click",event=>{
+  const button=event.target.closest("[data-lan-wol]");
+  if(button)wakeLanDevice(button.dataset.lanWol);
 });
 
 $("#network-refresh").addEventListener("click", () => loadNetworkDiagnostics().catch(error => toast(error.message,true)));
