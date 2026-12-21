@@ -709,7 +709,7 @@
   <!-- ============================================================
        HALAMAN LOGIN: HANGAT, RAPI, KACA MELAYANG
        ============================================================ -->
-  <section id="login-view" class="hidden min-h-[100dvh] flex items-center justify-center p-5">
+  <section id="login-view" class="min-h-[100dvh] flex items-center justify-center p-5">
     <div class="w-full max-w-[400px] space-y-4">
       <form id="login-form" class="card p-8 space-y-5" style="box-shadow: var(--shadow-md), var(--rim);">
         <div class="flex flex-col items-center text-center gap-3.5">
@@ -728,11 +728,11 @@
                style="border-color: var(--line); background: var(--surface-2);">
             <input id="login-password" type="password" autocomplete="current-password" placeholder="Masukkan password..."
                    class="w-full bg-transparent border-0 outline-none px-4 py-3 text-[14px]" style="color: var(--text);" required />
-            <button type="button" id="toggle-password" class="px-3.5 text-[12px] font-semibold cursor-pointer hover:opacity-80 login-submit" style="color: var(--text-3);">Lihat</button>
+            <button type="button" id="toggle-password" class="px-3.5 text-[12px] font-semibold cursor-pointer hover:opacity-80" style="color: var(--text-3);">Lihat</button>
           </div>
         </div>
 
-        <button type="submit" class="btn btn-primary w-full !py-3 !text-[14px]">Masuk ke Beranda</button>
+        <button type="submit" class="btn btn-primary w-full !py-3 !text-[14px] login-submit">Masuk ke Beranda</button>
 
         <div id="login-error" class="min-h-[16px] text-center text-[12.5px] font-medium" style="color: var(--bad);"></div>
 
