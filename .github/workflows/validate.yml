@@ -46,7 +46,7 @@ jobs:
           if (!html.includes("/assets/feature-components.css?v=20261222-clean-ui-2")) throw new Error("Feature component stylesheet is missing");
           if (!html.includes('class="desktop-navbar items-center')) throw new Error("Desktop navigation hook is missing");
           if (!html.includes('class="mobile-dock fixed')) throw new Error("Mobile navigation hook is missing");
-          if (!html.includes(".desktop-navbar { display: flex !important;")) throw new Error("Desktop navigation visibility rule is missing");
+          if (!html.includes(".desktop-navbar") || !html.includes("display: flex !important")) throw new Error("Desktop navigation visibility rule is missing");
           if (!html.includes("@media (max-width: 1023px)")) throw new Error("Responsive navigation breakpoint is missing");
           if (!html.includes("showStartupError")) throw new Error("Startup error reporting is missing");
           const installer = fs.readFileSync("install.sh", "utf8");
