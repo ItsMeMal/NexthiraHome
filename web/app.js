@@ -1,8 +1,15 @@
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
-const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all" };
+const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false };
 
 function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
+
+const APP_VISUALS={"uptime-kuma":{bg:"linear-gradient(135deg,#22C55E,#0D9488)",icon:"i-pulse"},"jellyfin":{bg:"linear-gradient(135deg,#3B82F6,#06B6D4)",icon:"i-play"},"pihole":{bg:"linear-gradient(135deg,#F43F5E,#E11D48)",icon:"i-shield"},"filebrowser":{bg:"linear-gradient(135deg,#F59E0B,#EA5800)",icon:"i-folder"},"vaultwarden":{bg:"linear-gradient(135deg,#0EA5E9,#2563EB)",icon:"i-lock"},"portainer":{bg:"linear-gradient(135deg,#14B8A6,#0284C7)",icon:"i-box"}};
+function appSquircle(id,icon,size){const v=APP_VISUALS[id],s=size||"";return v?'<span class="app-squircle '+s+'" style="background:'+v.bg+';"><svg class="icon !w-5 !h-5"><use href="#'+v.icon+'"/></svg></span>':'<span class="app-squircle '+s+'" style="background:linear-gradient(135deg,var(--accent),var(--accent-2));">'+(icon?'<span class="text-[20px]">'+esc(icon)+'</span>':'<svg class="icon !w-5 !h-5"><use href="#i-grid"/></svg>')+'</span>';}
+function serviceVisual(unit){const n=String(unit||"").toLowerCase();if(n.includes("cloudflared"))return{icon:"i-cloud",bg:"rgba(245,158,11,.16)",fg:"#F59E0B"};if(n.includes("docker"))return{icon:"i-box",bg:"rgba(14,165,233,.16)",fg:"#0EA5E9"};if(n.includes("maria")||n.includes("mysql")||n.includes("postgres"))return{icon:"i-database",bg:"rgba(16,185,129,.16)",fg:"#10B981"};if(n.includes("nginx")||n.includes("caddy"))return{icon:"i-wifi",bg:"rgba(20,184,166,.16)",fg:"#14B8A6"};if(n.includes("ssh"))return{icon:"i-terminal",bg:"rgba(148,163,184,.18)",fg:"var(--text)"};if(n.includes("tailscale"))return{icon:"i-shield",bg:"rgba(59,130,246,.16)",fg:"#3B82F6"};if(n.includes("fail2ban"))return{icon:"i-lock",bg:"rgba(244,63,94,.16)",fg:"#F43F5E"};return{icon:"i-layers",bg:"var(--accent-soft)",fg:"var(--accent-text)"};}
+const AVATAR_GRADS=["linear-gradient(135deg,#3B82F6,#06B6D4)","linear-gradient(135deg,#10B981,#14B8A6)","linear-gradient(135deg,#F59E0B,#F97316)","linear-gradient(135deg,#F43F5E,#FB7185)","linear-gradient(135deg,#0EA5E9,#2563EB)"];
+function bindServiceButtons(selector){$(selector+" [data-service-action]").forEach(b=>b.onclick=async()=>{const action=b.dataset.serviceAction,unit=b.dataset.unit;if(action==="stop"&&!confirm("Matikan "+unit.replace(/\\.service$/,"")+"?"))return;b.disabled=true;try{await api("/api/services/"+encodeURIComponent(unit)+"/"+action,{method:"POST",body:{}});toast(unit.replace(/\\.service$/,"")+" berhasil di-"+(action==="start"?"nyalakan":action==="stop"?"matikan":"restart")+".");await loadServices();}catch(e){toast(e.message,true);}finally{b.disabled=false;}});}
+
 function bytes(v) {
   let n = Number(v || 0);
   if (n < 1024) return n + " B";
@@ -42,18 +49,12 @@ async function api(path, options) {
   }
   return data;
 }
-function showLogin() {
-  document.body.classList.remove("nexthira-session-active");
-  $("#app-view").classList.add("hidden");
-  $("#login-view").classList.remove("hidden");
-  if (state.terminal) { state.terminal.close(); state.terminal = null; }
-  $("#login-password").focus();
+function showLogin(){
+ document.body.classList.remove("nexthira-session-active");$("#app-view").classList.add("hidden");$("#login-view").classList.remove("hidden");state.overviewAppsLoaded=false;state.appStoreData=null;
+ if(state.terminal){state.terminal.close();state.terminal=null;}$("#login-password").focus();
 }
-function showApp() {
-  document.body.classList.add("nexthira-session-active");
-  $("#login-view").classList.add("hidden");
-  $("#app-view").classList.remove("hidden");
-  refreshAll();
+function showApp(){
+ document.body.classList.add("nexthira-session-active");$("#login-view").classList.add("hidden");$("#app-view").classList.remove("hidden");refreshAll();loadOverviewApps().catch(()=>{});
 }
 function setBar(id, v) { const el = $(id); if (el) el.style.width = Math.max(0, Math.min(100, Number(v || 0))) + "%"; }
 const UI_PREFS_KEY = "nexthira_home_ui_prefs_v1";
@@ -237,85 +238,33 @@ function renderOverview(d) {
   state.memory.push(d.memory.percent); state.memory = state.memory.slice(-18);
   drawSpark("#cpu-spark", state.cpu); drawSpark("#memory-spark", state.memory); drawOverviewChart();
 }
-function renderNetwork(d) {
-  const entries = (d.interfaces || []).filter(x => x.name !== "lo");
-  $("#network-list").innerHTML = entries.map(x => '<div class="network-row"><span class="interface-icon">' + esc(x.name.slice(0,2).toUpperCase()) + '</span><div class="interface-meta"><strong>' + esc(x.name) + '</strong><small>' + esc(x.ipv4.join(" · ") || "No IPv4 address") + '</small></div><span class="interface-state ' + (x.up ? "" : "down") + '">' + (x.up ? "UP" : "DOWN") + '</span></div>').join("") || '<div class="loading-row">No network interfaces found.</div>';
-  $("#rx-total").textContent = bytes(entries.reduce((a, x) => a + x.rx_bytes, 0));
-  $("#tx-total").textContent = bytes(entries.reduce((a, x) => a + x.tx_bytes, 0));
-  const hostIp = $("#host-ip");
-  if (hostIp) hostIp.textContent = entries.flatMap(x => x.ipv4 || []).find(ip => !String(ip).startsWith("127.")) || "IP tidak tersedia";
+function renderNetwork(d){
+ const entries=(d.interfaces||[]).filter(x=>x.name!=="lo");
+ $("#network-list").innerHTML=entries.map(x=>{const tunnel=String(x.name).includes("tailscale");return '<div class="flex items-center justify-between gap-2.5 p-3 rounded-2xl transition-colors hover:bg-[var(--surface-hover)]" style="background:var(--surface-2);"><div class="flex items-center gap-3 min-w-0"><span class="w-9 h-9 rounded-[13px] flex items-center justify-center shrink-0" style="background:'+(tunnel?"var(--accent-soft)":"var(--ok-soft)")+';color:'+(tunnel?"var(--accent-text)":"var(--ok)")+';"><svg class="icon !w-4 !h-4"><use href="#'+(tunnel?"i-shield":"i-wifi")+'"/></svg></span><div class="min-w-0"><div class="font-semibold text-[13.5px]">'+esc(x.name)+'</div><div class="font-mono text-[11.5px] truncate" style="color:var(--text-3);">'+esc((x.ipv4||[]).join(" • ")||"Belum ada IP")+'</div></div></div><span class="pill '+(x.up?"pill-ok":"pill-bad")+'">'+(x.up?"Terhubung":"Putus")+'</span></div>';}).join("")||'<div class="text-[13px] py-3" style="color:var(--text-3);">Tidak ada antarmuka aktif.</div>';
+ $("#rx-total").textContent=bytes(entries.reduce((a,x)=>a+x.rx_bytes,0));$("#tx-total").textContent=bytes(entries.reduce((a,x)=>a+x.tx_bytes,0));const ip=$("#host-ip");if(ip)ip.textContent=entries.flatMap(x=>x.ipv4||[]).find(x=>!String(x).startsWith("127."))||"IP tidak tersedia";
 }
 function leafPartitions(devices) { return devices.filter(d => d.type === "part" || d.type === "lvm"); }
-function renderOverviewStorage(devices) {
-  const entries = leafPartitions(devices).filter(d => d.mountpoints.some(Boolean));
-  $("#overview-storage").innerHTML = entries.slice(0, 4).map(d => {
-    const mount = d.mountpoints.find(Boolean), usage = d.usage;
-    return '<div class="disk-row"><div class="disk-row-top"><span class="disk-name"><i class="disk-dot"></i>' + esc(d.label || d.name) + '</span><small>' + bytes(d.size) + '</small></div><div class="disk-bar"><i style="width:' + (usage ? usage.percent : 0) + '%"></i></div><div class="disk-sub">' + esc(mount) + ' · ' + (usage ? bytes(usage.free) + " free" : esc(d.filesystem || "unavailable")) + '</div></div>';
-  }).join("") || '<div class="loading-row">No mounted filesystems detected.</div>';
+function renderOverviewStorage(devices){
+ const rows=(devices||[]).filter(x=>(x.type==="part"||x.type==="lvm")&&(x.mountpoints||[]).some(Boolean));
+ $("#overview-storage").innerHTML=rows.slice(0,3).map(x=>{const p=x.usage?Number(x.usage.percent):0,g=p>=85?"linear-gradient(90deg,#EF4444,#F97316)":p>=70?"linear-gradient(90deg,#F59E0B,#FBBF24)":"linear-gradient(90deg,var(--accent),var(--accent-2))";return '<div class="p-3 rounded-2xl space-y-2" style="background:var(--surface-2);"><div class="flex items-center justify-between text-[13px]"><span class="font-semibold">'+esc(x.label||x.name)+' <span class="font-mono text-[11px] font-normal" style="color:var(--text-3);">'+esc((x.mountpoints||[]).find(Boolean)||"")+'</span></span><span class="pill !py-0.5 !px-2 !text-[11px] tabular" style="background:'+(p>=85?"var(--bad-soft)":"var(--accent-soft)")+';color:'+(p>=85?"var(--bad)":"var(--accent-text)")+';">'+p+'%</span></div><div class="meter !bg-black/15"><i style="width:'+p+'%;background:'+g+';"></i></div><div class="flex justify-between text-[11.5px]" style="color:var(--text-3);"><span>'+(x.usage?bytes(x.usage.used)+" terpakai":bytes(x.size))+'</span><span class="font-medium" style="color:var(--text-2);">'+(x.usage?bytes(x.usage.free)+" lega":"")+'</span></div></div>';}).join("")||'<div class="text-[13px]" style="color:var(--text-3);">Belum ada disk yang ter-mount.</div>';
 }
-function renderStorage(devices) {
-  state.storage = devices;
-  const disks = devices.filter(d => d.type === "disk"), parts = leafPartitions(devices);
-  $("#storage-summary").innerHTML = '<div class="page-stat"><small>PHYSICAL DEVICES</small><strong>' + disks.length + '</strong></div><div class="page-stat"><small>PARTITIONS</small><strong>' + parts.length + '</strong></div><div class="page-stat"><small>MOUNTED FILESYSTEMS</small><strong>' + parts.filter(d => d.mountpoints.some(Boolean)).length + '</strong></div>';
-  $("#storage-device-list").innerHTML = devices.map(d => {
-    const mount = d.mountpoints.find(Boolean), u = d.usage;
-    const badges = (d.label ? '<span class="device-badge">LABEL · ' + esc(d.label) + '</span>' : "") +
-      (d.uuid ? '<span class="device-badge">UUID · ' + esc(d.uuid.slice(0,14)) + '…</span>' : "") +
-      '<span class="device-badge">' + esc(String(d.type).toUpperCase()) + '</span>' +
-      (mount ? '<span class="device-badge">MOUNT · ' + esc(mount) + '</span>' : '<span class="device-badge">NOT MOUNTED</span>');
-    let action = "";
-    if (d.type === "disk") action = '<button class="button button-quiet button-small" data-smart="' + esc(d.path) + '">SMART health</button>';
-    if (d.type !== "disk" && d.uuid) {
-      if (mount && mount.indexOf("/mnt/") === 0) action += '<button class="button button-quiet button-small" data-unmount-uuid="' + esc(d.uuid) + '" data-unmount="' + esc(mount) + '">Unmount</button>';
-      else if (!mount) action += '<button class="button button-quiet button-small" data-mount-uuid="' + esc(d.uuid) + '">Mount options</button>';
-    }
-    return '<article class="device-card"><div class="device-card-top"><div class="device-glyph"><svg class="icon"><use href="#i-harddrive"/></svg></div><div class="device-title"><strong>' + esc(d.path) + '</strong><small>' + esc([d.model,d.transport,d.filesystem].filter(Boolean).join(" · ") || d.type) + '</small></div><div class="device-size">' + bytes(d.size) + '</div></div><div class="device-badges">' + badges + '</div>' +
-      (u ? '<div class="disk-bar" style="margin:12px 0 0 48px"><i style="width:' + u.percent + '%"></i></div><div class="disk-sub" style="margin-left:48px">' + bytes(u.used) + ' used · ' + bytes(u.free) + ' free · ' + u.percent + '%</div>' : "") +
-      (action ? '<div class="device-actions">' + action + '</div>' : "") + '</article>';
-  }).join("") || '<div class="loading-row">No block devices detected.</div>';
-  $$("[data-mount-uuid]", $("#storage-device-list")).forEach(b => b.addEventListener("click", async () => {
-    const uuid = b.dataset.mountUuid;
-    const mountpoint = prompt("Mountpoint under /mnt:", "/mnt/nexthira/" + uuid.slice(0, 8));
-    if (!mountpoint) return;
-    const persistent = confirm("Make this mount persistent across reboots? This adds a guarded UUID entry to /etc/fstab.");
-    try {
-      await api("/api/storage/mount-config", {method:"POST",body:{action:"mount",uuid:uuid,mountpoint:mountpoint,persistent:persistent}});
-      toast(persistent ? "Filesystem mounted and saved for boot." : "Filesystem mounted for this session.");
-      await loadStorage();
-    } catch(e) { toast(e.message, true); }
-  }));
-  $$("[data-unmount-uuid]", $("#storage-device-list")).forEach(b => b.addEventListener("click", async () => {
-    if (!confirm("Unmount " + b.dataset.unmount + " and remove its Nexthira fstab entry when present?")) return;
-    try {
-      await api("/api/storage/mount-config", {method:"POST",body:{action:"unmount",uuid:b.dataset.unmountUuid,mountpoint:b.dataset.unmount,remove_persistent:true}});
-      toast("Filesystem unmounted."); await loadStorage();
-    } catch(e) { toast(e.message, true); }
-  }));
-  $$("[data-smart]", $("#storage-device-list")).forEach(b => b.addEventListener("click", async () => {
-    try { await loadStorageSmart(b.dataset.smart); } catch(e) { toast(e.message, true); }
-  }));
+function renderStorage(devices){
+ state.storage=devices||[];const disks=state.storage.filter(x=>x.type==="disk"),parts=state.storage.filter(x=>x.type==="part"||x.type==="lvm"),mounted=parts.filter(x=>(x.mountpoints||[]).some(Boolean));
+ $("#storage-summary").innerHTML=[["Disk fisik",disks.length,"var(--accent-text)"],["Partisi",parts.length,"var(--sky)"],["Terpasang",mounted.length,"var(--ok)"]].map(x=>'<div class="card card-hover p-4 sm:p-5 text-center"><div class="text-[12px] font-medium" style="color:var(--text-3);">'+x[0]+'</div><div class="text-[28px] font-extrabold mt-0.5 tabular" style="color:'+x[2]+';">'+x[1]+'</div></div>').join("");
+ $("#storage-device-list").innerHTML=state.storage.map(x=>{const mount=(x.mountpoints||[]).find(Boolean),u=x.usage,disk=x.type==="disk";let a="";if(disk)a='<button class="btn btn-sm" data-smart="'+esc(x.path)+'">Cek SMART</button>';else if(x.uuid&&!mount)a='<button class="btn btn-sm" data-mount-uuid="'+esc(x.uuid)+'">Mount</button>';else if(x.uuid&&mount&&mount.startsWith("/mnt/"))a='<button class="btn btn-sm btn-danger" data-unmount-uuid="'+esc(x.uuid)+'" data-unmount="'+esc(mount)+'">Unmount</button>';return '<div class="p-4 rounded-[20px] border space-y-3 transition-colors hover:bg-[var(--surface-hover)]" style="border-color:var(--line);background:var(--surface-2);"><div class="flex flex-wrap items-center justify-between gap-3"><div class="flex items-center gap-3"><span class="w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0" style="background:'+(disk?"var(--accent-soft)":"var(--sky-soft)")+';color:'+(disk?"var(--accent-text)":"var(--sky)")+';"><svg class="icon !w-5 !h-5"><use href="#i-harddrive"/></svg></span><div><div class="font-bold text-[14.5px]">'+esc(x.label||x.model||x.name)+' <span class="font-mono text-[12px] font-normal" style="color:var(--text-3);">'+esc(x.path)+'</span></div><div class="text-[12px]" style="color:var(--text-3);">'+esc([x.transport&&String(x.transport).toUpperCase(),x.filesystem].filter(Boolean).join(" • ")||(disk?"Disk fisik":x.type))+'</div></div></div><div class="flex items-center gap-2">'+(mount?'<span class="pill pill-accent">'+esc(mount)+'</span>':'<span class="pill pill-muted">Belum mount</span>')+'<strong class="text-[13.5px] tabular">'+bytes(x.size)+'</strong></div></div>'+(u?'<div class="meter"><i style="width:'+u.percent+'%;background:linear-gradient(90deg,var(--accent),var(--accent-2));"></i></div><div class="text-[12px]" style="color:var(--text-3);">'+bytes(u.used)+' terpakai • <strong style="color:var(--text-2);">'+bytes(u.free)+' kosong</strong> ('+u.percent+'%)</div>':"")+(a?'<div class="flex justify-end gap-2">'+a+'</div>':"")+'</div>';}).join("")||'<div class="p-10 text-center text-[13.5px]" style="color:var(--text-3);">Tidak ada perangkat penyimpanan.</div>';
+ $("#storage-device-list [data-mount-uuid]").forEach(b=>b.addEventListener("click",async()=>{const uuid=b.dataset.mountUuid,mountpoint=prompt("Mountpoint di bawah /mnt:","/mnt/nexthira/"+uuid.slice(0,8));if(!mountpoint)return;const persistent=confirm("Mount otomatis setiap restart? Ini menambahkan entri UUID ke /etc/fstab.");try{await api("/api/storage/mount-config",{method:"POST",body:{action:"mount",uuid,mountpoint,persistent}});toast("Disk berhasil di-mount.");await loadStorage();}catch(e){toast(e.message,true);}}));
+ $("#storage-device-list [data-unmount-uuid]").forEach(b=>b.addEventListener("click",async()=>{if(!confirm("Unmount "+b.dataset.unmount+" dan hapus entri fstab Nexthira bila ada?"))return;try{await api("/api/storage/mount-config",{method:"POST",body:{action:"unmount",uuid:b.dataset.unmountUuid,mountpoint:b.dataset.unmount,remove_persistent:true}});toast("Filesystem berhasil di-unmount.");await loadStorage();}catch(e){toast(e.message,true);}}));
+ $("#storage-device-list [data-smart]").forEach(b=>b.addEventListener("click",()=>loadStorageSmart(b.dataset.smart).catch(e=>toast(e.message,true))));
 }
-function renderServices(services) {
-  state.services = services;
-  $("#service-count").textContent = services.length + " SERVICES";
-  const active = services.filter(s => s.active === "active").slice(0,5);
-  $("#overview-services").innerHTML = active.map(s => '<div class="service-short-row"><i class="service-status"></i><strong>' + esc(s.name) + '</strong><small>' + esc(s.sub) + '</small></div>').join("") || '<div class="loading-row">No active services reported.</div>';
-  renderServiceList();
+function renderServices(services){
+ state.services=services||[];$("#service-count").textContent=state.services.length+" servis";
+ $("#overview-services").innerHTML=state.services.slice(0,5).map(s=>{const active=s.active==="active",v=serviceVisual(s.name);return '<div class="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-[var(--surface-2)] transition-colors"><div class="flex items-center gap-3 min-w-0"><span class="w-9 h-9 rounded-[13px] flex items-center justify-center shrink-0" style="background:'+v.bg+';color:'+v.fg+';"><svg class="icon !w-4 !h-4"><use href="#'+v.icon+'"/></svg></span><div class="min-w-0"><div class="font-semibold text-[13.5px] truncate">'+esc(s.name.replace(/\\.service$/,""))+'</div><div class="text-[11.5px] truncate" style="color:var(--text-3);">'+esc(s.description)+'</div></div></div><div class="flex items-center gap-2.5 shrink-0"><button class="btn btn-sm !p-2" data-service-action="restart" data-unit="'+esc(s.name)+'" title="Restart"><svg class="icon !w-3.5 !h-3.5"><use href="#i-refresh"/></svg></button><button class="toggle-btn '+(active?"on":"")+'" data-service-action="'+(active?"stop":"start")+'" data-unit="'+esc(s.name)+'" aria-label="'+(active?"Matikan ":"Nyalakan ")+esc(s.name)+'"></button></div></div>';}).join("")||'<div class="p-5 text-[13px]" style="color:var(--text-3);">Belum ada servis yang terdeteksi.</div>';
+ bindServiceButtons("#overview-services");renderServiceList();
 }
-function renderServiceList() {
-  const query = ($("#service-search").value || "").toLowerCase();
-  const rows = state.services.filter(s => (s.name + " " + s.description + " " + s.active).toLowerCase().includes(query));
-  $("#service-list").innerHTML = rows.map(s => {
-    const active = s.active === "active", failed = s.active === "failed";
-    return '<div class="service-row"><i class="service-dot ' + (failed ? "failed" : active ? "" : "off") + '"></i><div class="service-main"><strong>' + esc(s.name) + '</strong><small>' + esc(s.description) + '</small></div><span class="service-state ' + (active ? "" : "off") + '">' + esc(s.active.toUpperCase()) + '</span><div class="service-actions"><button data-service-action="restart" data-unit="' + esc(s.name) + '">Restart</button><button data-service-action="' + (active ? "stop" : "start") + '" data-unit="' + esc(s.name) + '">' + (active ? "Stop" : "Start") + '</button></div></div>';
-  }).join("") || '<div class="loading-row">No matching services.</div>';
-  $$("[data-service-action]", $("#service-list")).forEach(b => b.addEventListener("click", async () => {
-    const action = b.dataset.serviceAction, unit = b.dataset.unit;
-    if (action === "stop" && !confirm("Stop " + unit + "?")) return;
-    b.disabled = true;
-    try { await api("/api/services/" + encodeURIComponent(unit) + "/" + action, {method:"POST",body:{}}); toast(unit + ": " + action + " requested."); await loadServices(); }
-    catch(e) { toast(e.message, true); } finally { b.disabled = false; }
-  }));
+function renderServiceList(){
+ const q=($("#service-search").value||"").toLowerCase(),rows=state.services.filter(s=>(s.name+" "+s.description+" "+s.active).toLowerCase().includes(q));
+ $("#service-list").innerHTML=rows.map(s=>{const active=s.active==="active",v=serviceVisual(s.name);return '<div class="px-5 py-4 flex flex-wrap items-center justify-between gap-3 hover:bg-[var(--surface-2)] transition-colors"><div class="flex items-center gap-3.5 min-w-0 flex-1"><span class="w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0" style="background:'+v.bg+';color:'+v.fg+';"><svg class="icon !w-4 !h-4"><use href="#'+v.icon+'"/></svg></span><div class="min-w-0"><div class="flex items-center gap-2"><strong class="text-[14.5px]">'+esc(s.name.replace(/\\.service$/,""))+'</strong><span class="pill '+(active?"pill-ok":"pill-muted")+'">'+(active?"Jalan":"Mati")+'</span></div><div class="text-[12.5px] mt-0.5 truncate" style="color:var(--text-3);">'+esc(s.description)+'</div></div></div><div class="flex items-center gap-2"><button class="btn btn-sm" data-service-action="restart" data-unit="'+esc(s.name)+'">Restart</button><button class="toggle-btn '+(active?"on":"")+'" data-service-action="'+(active?"stop":"start")+'" data-unit="'+esc(s.name)+'" aria-label="'+(active?"Matikan ":"Nyalakan ")+esc(s.name)+'"></button></div></div>';}).join("")||'<div class="p-10 text-center text-[13.5px]" style="color:var(--text-3);">Nggak ada servis yang cocok.</div>';
+ bindServiceButtons("#service-list");
 }
 function renderProcesses(processes, target) {
   state.processes = processes;
@@ -323,20 +272,9 @@ function renderProcesses(processes, target) {
   const rows = processes.filter(p => (p.name + " " + p.user + " " + p.pid).toLowerCase().includes(query)).slice(0, target === "#overview-processes" ? 6 : 30);
   $(target).innerHTML = rows.map(p => '<tr><td>' + esc(p.name || "—") + '</td><td><span class="mono">' + p.pid + '</span></td><td>' + esc(p.user) + '</td><td>' + bytes(p.memory) + '</td><td><span class="state-pill ' + (p.status === "running" ? "" : "inactive") + '">' + esc(p.status) + '</span></td></tr>').join("") || '<tr><td colspan="5" class="loading-row">No processes found.</td></tr>';
 }
-function renderUsers(users) {
-  $("#user-list").innerHTML = users.map(u => {
-    const admin = u.uid === 0 || u.groups.includes("sudo");
-    const controls = u.uid !== 0 && u.username !== "mallssz" ?
-      '<button data-user-action="lock" data-user="' + esc(u.username) + '">Lock</button><button data-user-action="unlock" data-user="' + esc(u.username) + '">Unlock</button><button class="delete" data-user-action="delete" data-user="' + esc(u.username) + '">Delete</button>' :
-      '<span class="panel-mark">PROTECTED</span>';
-    return '<div class="user-row"><div class="user-avatar">' + esc(u.username.slice(0,1).toUpperCase()) + '</div><div class="user-main"><strong>' + esc(u.username) + '</strong><small>UID ' + u.uid + ' · ' + esc(u.home) + ' · ' + esc(u.shell.split("/").pop()) + '</small></div><div class="user-tags">' + (admin ? '<span class="user-tag admin">ADMIN</span>' : '<span class="user-tag">USER</span>') + '<span class="user-tag">' + esc(u.groups.slice(0,2).join(", ") || "LOCAL") + '</span></div><div class="user-actions">' + controls + '</div></div>';
-  }).join("") || '<div class="loading-row">No local accounts found.</div>';
-  $$("[data-user-action]", $("#user-list")).forEach(b => b.addEventListener("click", async () => {
-    const action = b.dataset.userAction, user = b.dataset.user;
-    if (action === "delete" && !confirm("Delete " + user + " and remove its home directory?")) return;
-    try { await api("/api/users/" + encodeURIComponent(user) + "/" + action, {method:"POST",body:{}}); toast("Account " + user + ": " + action + "."); await loadUsers(); }
-    catch(e) { toast(e.message, true); }
-  }));
+function renderUsers(users){
+ $("#user-list").innerHTML=(users||[]).map((u,i)=>{const admin=u.uid===0||(u.groups||[]).includes("sudo"),protectedUser=u.uid===0||u.username==="mallssz",actions=protectedUser?'<span class="pill pill-muted">Dilindungi</span>':'<div class="flex flex-wrap gap-1.5"><button class="btn btn-sm" data-user-action="lock" data-user="'+esc(u.username)+'">Kunci</button><button class="btn btn-sm" data-user-action="unlock" data-user="'+esc(u.username)+'">Buka</button><button class="btn btn-sm btn-danger" data-user-action="delete" data-user="'+esc(u.username)+'">Hapus</button></div>';return '<div class="px-5 py-4 flex flex-wrap justify-between items-center gap-3 text-[13.5px] hover:bg-[var(--surface-2)] transition-colors"><div class="flex items-center gap-3.5 min-w-0"><span class="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-[13px] shrink-0" style="background:'+AVATAR_GRADS[i%AVATAR_GRADS.length]+';box-shadow:inset 0 1px 0 rgba(255,255,255,.35);">'+esc((u.username||"?").slice(0,2).toUpperCase())+'</span><div class="min-w-0"><div class="flex flex-wrap items-center gap-2"><strong>'+esc(u.username)+'</strong><span class="pill '+(admin?"pill-accent":"pill-muted")+'">'+(admin?"Admin":"Biasa")+'</span></div><div class="text-[12px] truncate" style="color:var(--text-3);">UID '+u.uid+' • '+esc(u.home)+' • '+esc(String(u.shell||"").split("/").pop())+'</div></div></div>'+actions+'</div>';}).join("")||'<div class="p-10 text-center text-[13.5px]" style="color:var(--text-3);">Belum ada akun lokal.</div>';
+ $("#user-list [data-user-action]").forEach(b=>b.addEventListener("click",async()=>{const action=b.dataset.userAction,user=b.dataset.user;if(action==="delete"&&!confirm("Hapus akun "+user+" beserta direktori home-nya?"))return;try{await api("/api/users/"+encodeURIComponent(user)+"/"+action,{method:"POST",body:{}});toast("Akun "+user+": "+action+".");await loadUsers();}catch(e){toast(e.message,true);}}));
 }
 function terminalStatus(connected) {
   $("#terminal-status").innerHTML = "<i></i> " + (connected ? "CONNECTED" : "DISCONNECTED");
@@ -415,52 +353,14 @@ function connectTerminal() {
   ws.onerror = () => terminalStatus(false);
 }
 
-async function loadFiles(path) {
-  const list = $("#file-list");
-  list.innerHTML = '<div class="loading-row">Loading directory…</div>';
-  try {
-    const d = await api("/api/files?path=" + encodeURIComponent(path || state.filePath || "/"));
-    state.filePath = d.path;
-    if (state.page === "files") history.replaceState(null, "", "#/files?path=" + encodeURIComponent(d.path));
-    $("#file-path-input").value = d.path;
-
-    let current = "";
-    const crumbs = ['<button type="button" data-file-path="/">ROOT</button>'];
-    d.path.split("/").filter(Boolean).forEach(part => {
-      current += "/" + part;
-      crumbs.push('<span>/</span><button type="button" data-file-path="' + esc(current) + '">' + esc(part) + '</button>');
-    });
-    $("#file-breadcrumb").innerHTML = crumbs.join("");
-    $$("[data-file-path]", $("#file-breadcrumb")).forEach(button => {
-      button.addEventListener("click", () => loadFiles(button.dataset.filePath).catch(error => toast(error.message, true)));
-    });
-
-    const rows = [];
-    if (d.parent !== null) {
-      rows.push('<div class="file-row"><div class="file-name"><b>↰</b><button type="button" data-file-open="' + esc(d.parent) + '">..</button></div><span>—</span><span>—</span><span></span></div>');
-    }
-    for (const file of d.entries || []) {
-      const directory = file.type === "directory";
-      rows.push('<div class="file-row"><div class="file-name"><b class="' + (directory ? "folder" : "") + '">' +
-        (directory ? "▰" : file.type === "symlink" ? "↗" : "▤") + '</b>' +
-        (directory ? '<button type="button" data-file-open="' + esc(file.path) + '">' + esc(file.name) + '</button>' : '<span>' + esc(file.name) + '</span>') +
-        '</div><span>' + (directory ? "—" : bytes(file.size)) + '</span><span>' +
-        new Date(file.modified * 1000).toLocaleString() + '</span><span class="file-actions">' +
-        '<button type="button" data-fact="download" data-name="' + esc(file.name) + '" ' + (directory ? "disabled" : "") + '>↓</button>' +
-        '<button type="button" data-fact="rename" data-name="' + esc(file.name) + '">Rename</button>' +
-        '<button type="button" class="file-delete" data-fact="delete" data-name="' + esc(file.name) + '">Delete</button></span></div>');
-    }
-    list.innerHTML = rows.join("") || '<div class="file-empty">This directory is empty.</div>';
-    $$("[data-file-open]", list).forEach(button => {
-      button.addEventListener("click", () => loadFiles(button.dataset.fileOpen).catch(error => toast(error.message, true)));
-    });
-    $$("[data-fact]", list).forEach(button => {
-      button.addEventListener("click", () => fileAction(button.dataset.fact, button.dataset.name));
-    });
-  } catch (error) {
-    list.innerHTML = '<div class="file-empty file-error">' + esc(error.message || "Unable to load this directory.") + '</div>';
-    throw error;
-  }
+async function loadFiles(path){
+ const list=$("#file-list");list.innerHTML='<div class="p-8 text-center text-[13px]" style="color:var(--text-3);">Memuat folder…</div>';
+ try{const d=await api("/api/files?path="+encodeURIComponent(path||state.filePath||"/"));state.filePath=d.path;if(state.page==="files")history.replaceState(null,"","#/files?path="+encodeURIComponent(d.path));$("#file-path-input").value=d.path;
+ let cur="",crumbs=['<button type="button" data-file-path="/" class="font-bold px-2 py-0.5 rounded-full hover:bg-[var(--surface-hover)]" style="color:var(--accent-text);">Beranda file</button>'];d.path.split("/").filter(Boolean).forEach(p=>{cur+="/"+p;crumbs.push('<span style="color:var(--text-3);">/</span><button type="button" data-file-path="'+esc(cur)+'" class="font-medium px-2 py-0.5 rounded-full hover:bg-[var(--surface-hover)]">'+esc(p)+'</button>');});$("#file-breadcrumb").innerHTML=crumbs.join("");$("#file-breadcrumb [data-file-path]").forEach(b=>b.addEventListener("click",()=>loadFiles(b.dataset.filePath).catch(e=>toast(e.message,true))));
+ const rows=[];if(d.parent!==null)rows.push('<div class="px-5 py-3"><button data-file-open="'+esc(d.parent)+'" class="text-[13px] font-semibold hover:underline" style="color:var(--text-2);">← Kembali ke folder atas</button></div>');
+ (d.entries||[]).forEach(f=>{const dir=f.type==="directory",meta=dir?"Folder":bytes(f.size);rows.push('<div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-[var(--surface-2)] transition-colors"><div class="flex items-center gap-3.5 min-w-0 flex-1 text-[13.5px]"><span class="w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0" style="background:'+(dir?"var(--accent-soft)":"var(--surface-2)")+';color:'+(dir?"var(--accent-text)":"var(--text-3)")+';"><svg class="icon !w-4 !h-4"><use href="#'+(dir?"i-folder":"i-file")+'"/></svg></span>'+(dir?'<button data-file-open="'+esc(f.path)+'" class="hover:underline font-semibold truncate">'+esc(f.name)+'</button>':'<span class="truncate font-medium">'+esc(f.name)+'</span>')+'</div><div class="flex flex-wrap items-center gap-2 text-[12px]"><span class="hidden sm:inline mr-1" style="color:var(--text-3);">'+meta+'</span><button class="btn btn-sm !px-2.5" data-fact="download" data-name="'+esc(f.name)+'"'+(dir?" disabled":"")+'>Unduh</button><button class="btn btn-sm" data-fact="rename" data-name="'+esc(f.name)+'">Ubah nama</button><button class="btn btn-sm btn-danger" data-fact="delete" data-name="'+esc(f.name)+'">Hapus</button></div></div>');});
+ list.innerHTML=rows.join("")||'<div class="p-12 text-center text-[13.5px]" style="color:var(--text-3);">Folder ini masih kosong.</div>';$("#file-list [data-file-open]").forEach(b=>b.addEventListener("click",()=>loadFiles(b.dataset.fileOpen).catch(e=>toast(e.message,true))));$("#file-list [data-fact]").forEach(b=>b.addEventListener("click",()=>fileAction(b.dataset.fact,b.dataset.name)));
+ }catch(e){list.innerHTML='<div class="p-10 text-center text-[13px]" style="color:var(--bad);">'+esc(e.message||"Folder tidak dapat dibuka.")+'</div>';throw e;}
 }
 async function fileAction(action,name){
  const path=state.filePath+(state.filePath==="/"?"":"/")+name;
@@ -617,39 +517,16 @@ async function databaseRowAction(button) {
   }
 }
 
-async function loadStorageSmart(device) {
-  const data = await api("/api/storage/smart?device=" + encodeURIComponent(device));
-  const status = data.passed === true ? "PASSED" : data.passed === false ? "WARNING" : "UNKNOWN";
-  const statusClass = data.passed === true ? "good" : "warning";
-  const rows = [
-    ["DEVICE", data.device], ["MODEL", data.model], ["HEALTH", status],
-    ["TEMPERATURE", data.temperature_c == null ? "—" : data.temperature_c + " °C"],
-    ["POWER-ON TIME", data.power_on_hours == null ? "—" : data.power_on_hours + " hours"],
-    ["NVME LIFE USED", data.percentage_used == null ? "—" : data.percentage_used + "%"],
-    ["REALLOCATED SECTORS", data.reallocated_sectors == null ? "—" : data.reallocated_sectors]
-  ];
-  $("#storage-smart-results").innerHTML = '<div class="database-row"><div class="database-row-main"><strong>' + esc(data.model) + ' · ' + esc(data.device) + '</strong><small>' + esc(data.message) + '</small></div><span class="database-status ' + statusClass + '">' + status + '</span></div>' +
-    rows.map(row => '<div class="setting-row"><span>' + esc(row[0]) + '</span><strong>' + esc(row[1]) + '</strong></div>').join("") +
-    (data.attributes && data.attributes.length ? '<div class="database-empty">SMART attributes: ' + data.attributes.map(x => esc(x.name) + ' ' + esc(x.raw == null ? "—" : x.raw)).join(" · ") + '</div>' : "");
+async function loadStorageSmart(device){
+ const d=await api("/api/storage/smart?device="+encodeURIComponent(device)),status=d.passed===true?"Sehat":d.passed===false?"Cek lagi":"Tidak diketahui",rows=[["Suhu drive",d.temperature_c==null?"—":d.temperature_c+" °C"],["Jam menyala",d.power_on_hours==null?"—":d.power_on_hours+" jam"],["Pemakaian",d.percentage_used==null?"—":d.percentage_used+"%"],["Bad sector",d.reallocated_sectors==null?0:d.reallocated_sectors]];
+ $("#storage-smart-results").innerHTML='<div class="space-y-3.5 pop-in"><div class="flex justify-between items-start gap-2 pb-3 border-b" style="border-color:var(--line-soft);"><div><strong class="block text-[15px]">'+esc(d.model)+'</strong><span class="font-mono text-[11.5px]" style="color:var(--text-3);">'+esc(d.device)+'</span></div><span class="pill '+(d.passed===true?"pill-ok":"pill-warn")+'">'+status+'</span></div><div class="space-y-2.5 text-[13px]">'+rows.map(r=>'<div class="flex justify-between"><span style="color:var(--text-3);">'+r[0]+'</span><strong>'+esc(r[1])+'</strong></div>').join("")+'</div>'+(d.message?'<p class="text-[12px]" style="color:var(--text-3);">'+esc(d.message)+'</p>':"")+'</div>';
 }
 
 let lastNetworkSample = null;
-async function loadNetworkDiagnostics() {
-  const [route, network] = await Promise.all([api("/api/network/diagnostics"), api("/api/network")]);
-  const routeRows = [];
-  (route.default_routes || []).forEach(item => routeRows.push(["DEFAULT ROUTE", [item.dst || "default", item.gateway ? "via " + item.gateway : "", item.dev ? "dev " + item.dev : ""].filter(Boolean).join(" · ")]));
-  (route.dns_servers || []).forEach((server, index) => routeRows.push(["DNS " + (index + 1), server]));
-  $("#network-route-details").innerHTML = routeRows.map(row => '<div class="setting-row"><span>' + esc(row[0]) + '</span><strong>' + esc(row[1]) + '</strong></div>').join("") || '<div class="database-empty">No default route or resolver configured.</div>';
-  const now = Date.now(), current = {};
-  $("#network-interface-details").innerHTML = (network.interfaces || []).filter(item => item.name !== "lo").map(item => {
-    const old = lastNetworkSample && lastNetworkSample.values[item.name];
-    const seconds = lastNetworkSample ? Math.max(0.5, (now - lastNetworkSample.at) / 1000) : 0;
-    const rxRate = old ? Math.max(0, item.rx_bytes - old.rx) / seconds : 0;
-    const txRate = old ? Math.max(0, item.tx_bytes - old.tx) / seconds : 0;
-    current[item.name] = {rx:item.rx_bytes,tx:item.tx_bytes};
-    return '<div class="setting-row"><span>' + esc(item.name) + ' · ' + (item.up ? "UP" : "DOWN") + '<small> ' + esc((item.ipv4 || []).join(" · ") || "No IPv4") + '</small></span><strong>↓ ' + bytes(rxRate) + '/s · ↑ ' + bytes(txRate) + '/s</strong></div>';
-  }).join("") || '<div class="database-empty">No network interfaces found.</div>';
-  lastNetworkSample = {at:now,values:current};
+async function loadNetworkDiagnostics(){
+ const [route,net]=await Promise.all([api("/api/network/diagnostics"),api("/api/network")]),rows=[];(route.default_routes||[]).forEach(x=>rows.push(["Gateway",[x.dst||"default",x.gateway?"via "+x.gateway:"",x.dev?"dev "+x.dev:""].filter(Boolean).join(" · ")]));(route.dns_servers||[]).forEach((x,i)=>rows.push(["DNS "+(i+1),x]));
+ $("#network-route-details").innerHTML=rows.map(r=>'<div class="px-5 py-3.5 flex justify-between gap-3"><span style="color:var(--text-3);">'+esc(r[0])+'</span><strong class="font-mono text-[12.5px] text-right">'+esc(r[1])+'</strong></div>').join("")||'<div class="px-5 py-4 text-[13px]" style="color:var(--text-3);">Belum ada gateway atau DNS.</div>';
+ const now=Date.now(),previous=lastNetworkSample||null,current={};$("#network-interface-details").innerHTML=(net.interfaces||[]).filter(x=>x.name!=="lo").map(x=>{const old=previous&&previous.values[x.name],sec=previous?Math.max(.5,(now-previous.at)/1000):0,rx=old?Math.max(0,x.rx_bytes-old.rx)/sec:0,tx=old?Math.max(0,x.tx_bytes-old.tx)/sec:0;current[x.name]={rx:x.rx_bytes,tx:x.tx_bytes};return '<div class="px-5 py-3.5 flex flex-wrap justify-between items-center gap-2"><div class="min-w-0"><strong>'+esc(x.name)+'</strong> <span class="font-mono text-[12px]" style="color:var(--text-3);">'+esc((x.ipv4||[]).join(", ")||"Belum ada IP")+'</span><div class="text-[11px]" style="color:var(--text-3);">'+(x.up?"Terhubung":"Putus")+'</div></div><div class="text-[12px] tabular font-medium text-right" style="color:var(--text-2);">↓ '+bytes(x.rx_bytes)+' • ↑ '+bytes(x.tx_bytes)+(old?'<div class="text-[10.5px]" style="color:var(--text-3);">↓ '+bytes(rx)+'/s • ↑ '+bytes(tx)+'/s</div>':"")+'</div></div>';}).join("")||'<div class="px-5 py-4 text-[13px]" style="color:var(--text-3);">Tidak ada antarmuka jaringan.</div>';lastNetworkSample={at:now,values:current};
 }
 async function runNetworkTest(kind) {
   const isPing = kind === "ping";
@@ -739,30 +616,12 @@ function monitorPath(samples, key) {
     return (index ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
   }).join(" ");
 }
-async function loadMonitoring() {
-  const hours = Number($("#monitor-hours").value || 24);
-  const data = await api("/api/monitoring?hours=" + hours);
-  const samples = data.samples || [];
-  const latest = samples[samples.length - 1];
-  $("#monitor-stat-grid").innerHTML = ["cpu","memory","disk","temperature"].map(metric => {
-    const value = latest && latest[metric] != null ? Number(latest[metric]).toFixed(1) + (metric === "temperature" ? " °C" : "%") : "—";
-    return '<div class="page-stat"><small>' + metric.toUpperCase() + '</small><strong>' + value + '</strong></div>';
-  }).join("");
-  const cpu = monitorPath(samples,"cpu"), memory = monitorPath(samples,"memory"), disk = monitorPath(samples,"disk");
-  $("#monitor-chart").innerHTML = '<path class="grid-line" d="M25 16H875 M25 96H875 M25 176H875"/><path class="cpu-line" d="' + cpu + '"/><path class="memory-line" d="' + memory + '"/><path class="disk-line" d="' + disk + '"/>' + (!samples.length ? '<text x="25" y="35" fill="#9aa8ca">No samples yet. The monitor records every 30 seconds.</text>' : "");
-  const thresholds = data.thresholds || {};
-  ["cpu","memory","disk","temperature"].forEach(metric => { $("#threshold-" + metric).value = thresholds[metric] == null ? "" : thresholds[metric]; });
-  const alerts = data.alerts || [];
-  $("#monitor-alert-count").textContent = alerts.length + " ALERTS";
-  $("#monitor-alert-list").innerHTML = alerts.map(item => {
-    const active = !item.resolved_at;
-    const stateLabel = active ? "ACTIVE" : "RESOLVED";
-    const value = Number(item.value).toFixed(1) + (item.metric === "temperature" ? " °C" : "%");
-    return '<div class="database-row"><div class="database-row-main"><strong>' + esc(item.metric.toUpperCase()) + ' · ' + value + ' / ' + item.threshold + '</strong><small>' + new Date(item.ts * 1000).toLocaleString() + ' · ' + stateLabel + (item.acknowledged_at ? ' · ACKNOWLEDGED' : "") + '</small></div><div class="database-row-actions">' + (!item.acknowledged_at ? '<button class="button button-quiet button-small" data-alert-ack="' + item.id + '">Acknowledge</button>' : "") + '</div></div>';
-  }).join("") || '<div class="database-empty">No threshold alerts recorded.</div>';
-  const latestActive = alerts.find(item => !item.resolved_at && !item.acknowledged_at);
-  if (latestActive && state.lastAlertId && latestActive.id > state.lastAlertId) toast("Monitoring alert: " + latestActive.metric + " exceeded its threshold.", true);
-  if (latestActive) state.lastAlertId = Math.max(state.lastAlertId || 0, latestActive.id);
+async function loadMonitoring(){
+ const d=await api("/api/monitoring?hours="+Number($("#monitor-hours").value||24)),samples=d.samples||[],last=samples[samples.length-1]||{},names={cpu:"CPU",memory:"RAM",disk:"Disk",temperature:"Suhu"},colors={cpu:"var(--accent-text)",memory:"#0EA5E9",disk:"#F59E0B",temperature:"#22C55E"};
+ $("#monitor-stat-grid").innerHTML=["cpu","memory","disk","temperature"].map(m=>'<div class="card card-hover p-4 sm:p-5"><div class="text-[12.5px] font-medium" style="color:var(--text-3);">'+names[m]+'</div><div class="text-[28px] font-extrabold mt-1 tabular" style="color:'+colors[m]+';">'+(last[m]==null?"—":Number(last[m]).toFixed(1)+(m==="temperature"?"°C":"%"))+'</div></div>').join("");
+ const cpu=monitorPath(samples,"cpu"),mem=monitorPath(samples,"memory"),disk=monitorPath(samples,"disk");$("#monitor-chart").innerHTML='<path class="grid-line" d="M25 16H875 M25 96H875 M25 176H875"/><path class="cpu-line" d="'+cpu+'"/><path class="memory-line" d="'+mem+'"/><path class="disk-line" d="'+disk+'"/>'+(samples.length?"":'<text x="25" y="35" fill="#9aa8ca">Belum ada sampel. Monitor mencatat setiap 30 detik.</text>');
+ const t=d.thresholds||{};["cpu","memory","disk","temperature"].forEach(m=>$("#threshold-"+m).value=t[m]==null?"":t[m]);const alerts=d.alerts||[];$("#monitor-alert-count").textContent=alerts.length+" CATATAN";
+ $("#monitor-alert-list").innerHTML=alerts.map(a=>'<div class="p-3.5 rounded-2xl flex justify-between items-center gap-3 text-[13px]" style="background:var(--surface-2);"><div class="min-w-0"><strong class="capitalize">'+esc(a.metric)+' '+Number(a.value).toFixed(1)+(a.metric==="temperature"?" °C":"%")+' (batas '+esc(a.threshold)+')</strong><div class="text-[11.5px]" style="color:var(--text-3);">'+(a.resolved_at?"Sudah normal":"Masih aktif")+(a.acknowledged_at?" • Sudah dibaca":"")+' · '+new Date(a.ts*1000).toLocaleString()+'</div></div>'+(!a.acknowledged_at?'<button class="btn btn-sm shrink-0" data-alert-ack="'+a.id+'">Oke</button>':"")+'</div>').join("")||'<div class="text-[13px] py-4 text-center" style="color:var(--text-3);">Semua rapi, nggak ada alert aktif.</div>';
 }
 
 async function loadAppUpdate(force) {

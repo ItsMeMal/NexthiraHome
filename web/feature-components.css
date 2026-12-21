@@ -463,3 +463,6 @@
   .database-row-actions { width: 100%; justify-content: flex-start; padding-left: 49px; }
   .setting-row strong { max-width: 60%; }
 }
+
+/* Output panels styled like the terminal block in the supplied preview. */
+.update-output{display:block;width:100%;margin:0;padding:14px 16px;max-height:260px;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;border:1px solid var(--line-soft);border-radius:16px;background:var(--term-bg);color:#E5E7EB;font:11px/1.65 "JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;}
