@@ -1,6 +1,6 @@
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
-const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null };
+const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all" };
 
 function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
 function bytes(v) {
@@ -54,8 +54,153 @@ function showApp() {
   refreshAll();
 }
 function setBar(id, v) { const el = $(id); if (el) el.style.width = Math.max(0, Math.min(100, Number(v || 0))) + "%"; }
+const UI_PREFS_KEY = "nexthira_home_ui_prefs_v1";
+function readUIPrefs() { try { return JSON.parse(localStorage.getItem(UI_PREFS_KEY) || "{}"); } catch (_) { return {}; } }
+function saveUIPrefs(patch) { try { localStorage.setItem(UI_PREFS_KEY, JSON.stringify(Object.assign({}, readUIPrefs(), patch))); } catch (_) {} }
+window.applyTheme = function(theme) {
+  const value = theme === "light" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", value);
+  const meta = $("#meta-theme-color");
+  if (meta) meta.setAttribute("content", value === "dark" ? "#0A0E14" : "#F2F5FA");
+  const sun = $("#theme-icon-sun"), moon = $("#theme-icon-moon");
+  if (sun) sun.style.display = value === "dark" ? "block" : "none";
+  if (moon) moon.style.display = value === "dark" ? "none" : "block";
+  $("#pref-theme-dark")?.classList.toggle("btn-primary", value === "dark");
+  $("#pref-theme-light")?.classList.toggle("btn-primary", value === "light");
+  saveUIPrefs({theme:value});
+};
+window.applyAccent = function(accent) {
+  const allowed = ["blue","emerald","teal","amber","coral"];
+  const value = allowed.includes(accent) ? accent : "blue";
+  document.documentElement.setAttribute("data-accent", value);
+  $("#accent-grid [data-acc]").forEach(button => button.classList.toggle("btn-primary", button.dataset.acc === value));
+  saveUIPrefs({accent:value});
+};
+
+function initShell() {
+  const prefs = readUIPrefs();
+  window.applyTheme(prefs.theme || document.documentElement.getAttribute("data-theme") || "dark");
+  window.applyAccent(prefs.accent || document.documentElement.getAttribute("data-accent") || "blue");
+
+  const moreTrigger = $("#more-trigger"), moreMenu = $("#more-menu");
+  moreTrigger?.addEventListener("click", event => { event.stopPropagation(); moreMenu?.classList.toggle("hidden"); });
+  document.addEventListener("click", event => {
+    if (!event.target.closest("#more-trigger") && !event.target.closest("#more-menu")) moreMenu?.classList.add("hidden");
+  });
+
+  const sheet = $("#mob-sheet-backdrop");
+  const closeSheet = () => { if (sheet) { sheet.classList.add("hidden"); sheet.classList.remove("flex"); } };
+  $("#mob-more-btn")?.addEventListener("click", () => { if (sheet) { sheet.classList.remove("hidden"); sheet.classList.add("flex"); } });
+  $("#mob-sheet-close")?.addEventListener("click", closeSheet);
+  sheet?.addEventListener("click", event => { if (event.target === sheet) closeSheet(); });
+  $("#theme-toggle-btn")?.addEventListener("click", () => window.applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark"));
+
+  const commandModal = $("#cmd-modal"), commandInput = $("#cmd-input"), commandList = $("#cmd-list");
+  const commandPages = [
+    ["overview","Beranda"],["apps","Aplikasi"],["files","File"],["storage","Disk"],["services","Servis"],
+    ["terminal","Terminal"],["network","Jaringan"],["monitoring","Riwayat & Alert"],["processes","Proses"],
+    ["logs","Log Sistem"],["databases","Database"],["backups","Backup"],["users","Pengguna"],["settings","Pengaturan"]
+  ];
+  const closeCommand = () => { commandModal?.classList.add("hidden"); commandModal?.classList.remove("flex"); };
+  const renderCommands = () => {
+    if (!commandList) return;
+    const query = (commandInput?.value || "").trim().toLowerCase();
+    const results = commandPages.filter(([key,label]) => (key + " " + label).toLowerCase().includes(query));
+    commandList.innerHTML = results.map(([key,label]) =>
+      '<button type="button" data-command-page="' + key + '" class="w-full flex items-center justify-between gap-3 px-3.5 py-3 rounded-2xl text-left text-[13px] font-semibold hover:bg-[var(--surface-2)]">' +
+      label + '<span class="text-[11px]" style="color:var(--text-3)">Buka ↗</span></button>'
+    ).join("") || '<p class="p-4 text-[13px]" style="color:var(--text-3)">Tidak ada halaman yang cocok.</p>';
+  };
+  $("#cmd-trigger")?.addEventListener("click", () => {
+    commandModal?.classList.remove("hidden"); commandModal?.classList.add("flex");
+    if (commandInput) { commandInput.value = ""; renderCommands(); commandInput.focus(); }
+  });
+  $("#cmd-close")?.addEventListener("click", closeCommand);
+  commandInput?.addEventListener("input", renderCommands);
+  commandList?.addEventListener("click", event => {
+    const button = event.target.closest("[data-command-page]");
+    if (!button) return;
+    closeCommand(); navigate(button.dataset.commandPage);
+  });
+  commandModal?.addEventListener("click", event => { if (event.target === commandModal) closeCommand(); });
+  document.addEventListener("keydown", event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault(); commandModal?.classList.remove("hidden"); commandModal?.classList.add("flex");
+      renderCommands(); commandInput?.focus();
+    }
+    if (event.key === "Escape") { closeCommand(); moreMenu?.classList.add("hidden"); closeSheet(); }
+  });
+
+  $("#copy-ip-btn")?.addEventListener("click", async () => {
+    const value = $("#host-ip")?.textContent?.trim();
+    if (!value || value === "IP tidak tersedia") return toast("Alamat IP belum tersedia.", true);
+    try { await navigator.clipboard.writeText(value); toast("Alamat IP disalin."); }
+    catch (_) { toast("Browser tidak mengizinkan penyalinan otomatis.", true); }
+  });
+  $("#logs-download")?.addEventListener("click", () => {
+    const value = $("#log-output")?.textContent || "";
+    const url = URL.createObjectURL(new Blob([value], {type:"text/plain"}));
+    const anchor = document.createElement("a"); anchor.href = url;
+    anchor.download = "nexthira-system.log"; anchor.click(); URL.revokeObjectURL(url);
+  });
+  $("#ov-chart-mode [data-cmode]").forEach(button => button.addEventListener("click", () => {
+    state.chartMode = button.dataset.cmode || "all";
+    $("#ov-chart-mode [data-cmode]").forEach(item => {
+      const active = item === button;
+      item.style.background = active ? "var(--accent-soft)" : "transparent";
+      item.style.color = active ? "var(--accent-text)" : "var(--text-2)";
+    });
+    drawOverviewChart();
+  }));
+  window.addEventListener("resize", drawOverviewChart);
+}
+
+function setRing(selector, value) {
+  const element = $(selector);
+  if (!element) return;
+  const circumference = 2 * Math.PI * 33;
+  const percent = Math.max(0, Math.min(100, Number(value || 0)));
+  element.style.strokeDasharray = String(circumference);
+  element.style.strokeDashoffset = String(circumference * (1 - percent / 100));
+}
+function drawOverviewChart() {
+  const canvas = $("#ov-chart-canvas");
+  if (!canvas) return;
+  const bounds = canvas.getBoundingClientRect();
+  const width = Math.max(280, Math.floor(bounds.width || 600));
+  const height = Math.max(120, Math.floor(bounds.height || 190));
+  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.floor(width * ratio); canvas.height = Math.floor(height * ratio);
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.clearRect(0, 0, width, height);
+  const style = getComputedStyle(document.documentElement);
+  context.strokeStyle = style.getPropertyValue("--line").trim() || "rgba(148,163,184,.2)";
+  context.lineWidth = 1; context.setLineDash([4,6]);
+  for (let i = 1; i < 4; i++) {
+    const y = height * i / 4;
+    context.beginPath(); context.moveTo(0,y); context.lineTo(width,y); context.stroke();
+  }
+  context.setLineDash([]);
+  const draw = (values, color) => {
+    if (!values || values.length < 2) return;
+    const series = values.slice(-18), step = width / (series.length - 1);
+    context.beginPath();
+    series.forEach((value,index) => {
+      const x = index * step;
+      const y = height - 8 - (Math.max(0,Math.min(100,Number(value)||0))/100)*(height-16);
+      if (index === 0) context.moveTo(x,y); else context.lineTo(x,y);
+    });
+    context.strokeStyle = color; context.lineWidth = 2.4;
+    context.lineCap = "round"; context.lineJoin = "round"; context.stroke();
+  };
+  const accent = style.getPropertyValue("--accent").trim() || "#3B82F6";
+  if (state.chartMode !== "mem") draw(state.cpu, accent);
+  if (state.chartMode !== "cpu") draw(state.memory, "#0EA5E9");
+}
 function drawSpark(id, values) {
-  if (values.length < 2) return;
+  if (values.length < 2 || !$(id)) return;
   const max = Math.max(100, ...values), min = Math.min(0, ...values);
   const points = values.map((v, i) => (i ? "L" : "M") + (i * 180 / (values.length - 1)).toFixed(1) + " " + (28 - ((v - min) / (max - min || 1)) * 22).toFixed(1));
   $(id).setAttribute("d", points.join(" "));
@@ -77,6 +222,10 @@ function renderOverview(d) {
   $("#disk-value").textContent = Math.round(d.root_disk.percent);
   $("#disk-detail").textContent = bytes(d.root_disk.free) + " available";
   setBar("#disk-bar", d.root_disk.percent);
+  setRing("#ring-cpu", d.cpu.percent);
+  setRing("#ring-mem", d.memory.percent);
+  setRing("#ring-disk", d.root_disk.percent);
+  setRing("#ring-temp", d.temperature == null ? 0 : Math.min(100, Math.max(0, d.temperature)));
   $("#uptime-value").textContent = duration(d.uptime_seconds);
   $("#core-count").textContent = d.cpu.cores;
   $("#architecture-value").textContent = d.architecture;
@@ -84,13 +233,15 @@ function renderOverview(d) {
   $("#sidebar-led").classList.remove("offline");
   state.cpu.push(d.cpu.percent); state.cpu = state.cpu.slice(-18);
   state.memory.push(d.memory.percent); state.memory = state.memory.slice(-18);
-  drawSpark("#cpu-spark", state.cpu); drawSpark("#memory-spark", state.memory);
+  drawSpark("#cpu-spark", state.cpu); drawSpark("#memory-spark", state.memory); drawOverviewChart();
 }
 function renderNetwork(d) {
   const entries = (d.interfaces || []).filter(x => x.name !== "lo");
   $("#network-list").innerHTML = entries.map(x => '<div class="network-row"><span class="interface-icon">' + esc(x.name.slice(0,2).toUpperCase()) + '</span><div class="interface-meta"><strong>' + esc(x.name) + '</strong><small>' + esc(x.ipv4.join(" · ") || "No IPv4 address") + '</small></div><span class="interface-state ' + (x.up ? "" : "down") + '">' + (x.up ? "UP" : "DOWN") + '</span></div>').join("") || '<div class="loading-row">No network interfaces found.</div>';
   $("#rx-total").textContent = bytes(entries.reduce((a, x) => a + x.rx_bytes, 0));
   $("#tx-total").textContent = bytes(entries.reduce((a, x) => a + x.tx_bytes, 0));
+  const hostIp = $("#host-ip");
+  if (hostIp) hostIp.textContent = entries.flatMap(x => x.ipv4 || []).find(ip => !String(ip).startsWith("127.")) || "IP tidak tersedia";
 }
 function leafPartitions(devices) { return devices.filter(d => d.type === "part" || d.type === "lvm"); }
 function renderOverviewStorage(devices) {
@@ -661,8 +812,8 @@ async function loadSystem() {
     apps:"app_store",databases:"database_management",users:"user_management",terminal:"terminal"
   };
   Object.entries(gatedPages).forEach(([page,key]) => {
-    const item = document.querySelector('.nav-item[data-page="' + page + '"]');
-    if (item) item.classList.toggle("hidden", !(capabilities[key] && capabilities[key].supported));
+    const supported = Boolean(capabilities[key] && capabilities[key].supported);
+    document.querySelectorAll('[data-page="' + page + '"], [data-mob="' + page + '"], [data-sheet="' + page + '"]').forEach(item => item.classList.toggle("hidden", !supported));
   });
   const packageCapability = capabilities.package_updates || {};
   $("#run-update").disabled = packageCapability.supported !== true;
@@ -867,8 +1018,8 @@ async function appRuntimeAction() {
 async function navigate(page, options) {
   options = options || {};
   if (!ROUTABLE_PAGES.has(page) || !$("#page-" + page)) page = "overview";
-  const requestedNav = document.querySelector('.nav-item[data-page="' + page + '"]');
-  if (requestedNav && requestedNav.classList.contains("hidden")) page = "overview";
+  const requestedNav = Array.from(document.querySelectorAll('[data-page="' + page + '"], [data-mob="' + page + '"], [data-sheet="' + page + '"]'));
+  if (requestedNav.length && requestedNav.every(item => item.classList.contains("hidden"))) page = "overview";
   if (options.updateUrl !== false) {
     const route = page === "files"
       ? "#/files?path=" + encodeURIComponent(state.filePath || "/")
@@ -876,14 +1027,14 @@ async function navigate(page, options) {
     if (location.hash !== route) history.pushState(null, "", route);
   }
   state.page = page;
-  const mainArea = $(".main-area");
-  if (mainArea) mainArea.classList.toggle("terminal-mode", page === "terminal");
+  const appShell = $(".app-shell");
+  if (appShell) appShell.classList.toggle("terminal-mode", page === "terminal");
   if (page === "terminal") window.scrollTo(0, 0);
-  $$(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.page === page));
+  $("[data-page], [data-mob], [data-sheet]").forEach(b => b.classList.toggle("active", (b.dataset.page || b.dataset.mob || b.dataset.sheet) === page));
   $$(".page-view").forEach(v => v.classList.toggle("active", v.id === "page-" + page));
   const names = {overview:"Overview",storage:"Storage",network:"Network",monitoring:"Monitoring",files:"File manager",services:"Services",processes:"Processes",logs:"System logs",terminal:"Terminal",apps:"App Store",databases:"Databases",backups:"Backup Center",users:"Users",settings:"System"};
   $("#breadcrumb-current").textContent = names[page] || page;
-  $("#sidebar").classList.remove("open");
+  $("#sidebar")?.classList.remove("open");
   try {
     if (page === "storage") await loadStorage();
     if (page === "network") await loadNetworkDiagnostics();
@@ -903,6 +1054,7 @@ async function navigate(page, options) {
     if (page === "apps") await loadAppStore();
   } catch(e) { toast(e.message, true); }
 }
+window.showPage = page => navigate(page);
 async function power(action) {
   const verb = action === "reboot" ? "restart" : "shut down";
   if (!confirm("Are you sure you want to " + verb + " the server?")) return;
@@ -936,7 +1088,13 @@ $("#toggle-password").addEventListener("click", () => {
   $("#toggle-password").textContent = input.type === "password" ? "SHOW" : "HIDE";
 });
 $("#logout-button").addEventListener("click", async () => { try { await api("/api/logout",{method:"POST",body:{}}); } catch(_) {} showLogin(); });
-$$(".nav-item").forEach(b => b.addEventListener("click", () => navigate(b.dataset.page)));
+$("[data-page], [data-mob], [data-sheet]").forEach(b => b.addEventListener("click", () => {
+  const page = b.dataset.page || b.dataset.mob || b.dataset.sheet;
+  if (page) navigate(page);
+  $("#more-menu")?.classList.add("hidden");
+  const sheet = $("#mob-sheet-backdrop");
+  if (sheet) { sheet.classList.add("hidden"); sheet.classList.remove("flex"); }
+}));
 window.addEventListener("hashchange", () => { const route = readRoute(); navigate(route.page, {updateUrl:false, filePath:route.filePath}); });
 window.addEventListener("popstate", () => { const route = readRoute(); navigate(route.page, {updateUrl:false, filePath:route.filePath}); });
 $$("[data-go]").forEach(b => b.addEventListener("click", () => navigate(b.dataset.go)));
@@ -1180,7 +1338,18 @@ $("#app-logs-close").addEventListener("click", () => $("#app-logs-modal").classL
 $("#app-logs-modal").addEventListener("click", event => { if (event.target === $("#app-logs-modal")) $("#app-logs-modal").classList.add("hidden"); });
 
 
-setInterval(() => { $("#clock").textContent = new Date().toLocaleTimeString([], {hour12:false}); }, 1000);
+initShell();
+setInterval(() => {
+  const now = new Date();
+  const clock = $("#clock"); if (clock) clock.textContent = now.toLocaleTimeString([], {hour12:false});
+  const date = $("#clock-date"); if (date) date.textContent = now.toLocaleDateString("id-ID", {weekday:"short",day:"numeric",month:"short"});
+  const greeting = $("#greeting-title");
+  if (greeting && !greeting.dataset.initialized) {
+    const hour = now.getHours();
+    greeting.textContent = (hour < 11 ? "Selamat pagi, server kamu santai " : hour < 15 ? "Selamat siang, server kamu santai " : hour < 18 ? "Selamat sore, server kamu santai " : "Selamat malam, server kamu santai ") + "👋";
+    greeting.dataset.initialized = "true";
+  }
+}, 1000);
 setInterval(() => { if (state.page === "overview" && !$("#app-view").classList.contains("hidden")) refreshAll(); }, 5000);
 setInterval(() => { if (state.page === "network" && !$("#app-view").classList.contains("hidden")) loadNetworkDiagnostics().catch(error => toast(error.message,true)); }, 5000);
 setInterval(() => { if (state.page === "monitoring" && !$("#app-view").classList.contains("hidden")) loadMonitoring().catch(error => toast(error.message,true)); }, 30000);
