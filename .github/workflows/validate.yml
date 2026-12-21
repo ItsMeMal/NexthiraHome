@@ -36,7 +36,7 @@ jobs:
           const fs = require("node:fs");
           const html = fs.readFileSync("web/index.html", "utf8");
           const js = fs.readFileSync("web/app.js", "utf8");
-          if (/\$\("#[^"]+"\)\.forEach/.test(js)) throw new Error("A single-element selector uses forEach");
+          if (/(?<!\$)\$\("#[^"]+"\)\.forEach/.test(js)) throw new Error("A single-element selector uses forEach");
           if (/id="login-view" class="[^"]*\bhidden\b/.test(html)) throw new Error("Login fallback must be visible before JavaScript starts");
           if (/id="toggle-password"[^>]*class="[^"]*\blogin-submit\b/.test(html)) throw new Error("Password toggle must not use the submit loading class");
           if (!/type="submit"[^>]*login-submit/.test(html)) throw new Error("Login submit loading class is missing");
