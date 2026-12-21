@@ -43,7 +43,7 @@ jobs:
           if (!html.includes("/assets/app.js?v=20261222-startup-fix")) throw new Error("Startup script cache key was not bumped");
           if (!html.includes("nexthira-auth-visibility-guard")) throw new Error("Login visibility fallback is missing");
           if (html.includes("/assets/app.css")) throw new Error("Legacy shell stylesheet must not be loaded");
-          if (!html.includes("/assets/feature-components.css?v=20261222-clean-ui")) throw new Error("Feature component stylesheet is missing");
+          if (!html.includes("/assets/feature-components.css?v=20261222-clean-ui-2")) throw new Error("Feature component stylesheet is missing");
           if (!html.includes('class="desktop-navbar items-center')) throw new Error("Desktop navigation hook is missing");
           if (!html.includes('class="mobile-dock fixed')) throw new Error("Mobile navigation hook is missing");
           if (!html.includes(".desktop-navbar { display: flex !important;")) throw new Error("Desktop navigation visibility rule is missing");
