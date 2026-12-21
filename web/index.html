@@ -797,6 +797,7 @@
                  style="background: var(--surface-solid); border-color: var(--line); box-shadow: var(--shadow-md), var(--rim);">
               <button type="button" data-page="network" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-[13px] font-medium hover:bg-[var(--surface-2)] text-left transition-colors"><span class="w-7 h-7 rounded-xl flex items-center justify-center" style="background:var(--sky-soft); color:var(--sky)"><svg class="icon !w-4 !h-4"><use href="#i-wifi"/></svg></span>Jaringan</button>
               <button type="button" data-page="proxmox" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-[13px] font-medium hover:bg-[var(--surface-2)] text-left transition-colors"><span class="w-7 h-7 rounded-xl flex items-center justify-center" style="background:var(--accent-soft); color:var(--accent-text)"><svg class="icon !w-4 !h-4"><use href="#i-box"/></svg></span>Proxmox</button>
+              <button type="button" data-page="proxmox-monitoring" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-[13px] font-medium hover:bg-[var(--surface-2)] text-left transition-colors"><span class="w-7 h-7 rounded-xl flex items-center justify-center" style="background:var(--sky-soft); color:var(--sky)"><svg class="icon !w-4 !h-4"><use href="#i-chart"/></svg></span>Monitoring Proxmox</button>
               <button type="button" data-page="lan" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-[13px] font-medium hover:bg-[var(--surface-2)] text-left transition-colors"><span class="w-7 h-7 rounded-xl flex items-center justify-center" style="background:var(--ok-soft); color:var(--ok)"><svg class="icon !w-4 !h-4"><use href="#i-wifi"/></svg></span>Perangkat LAN</button>
               <button type="button" data-page="monitoring" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-[13px] font-medium hover:bg-[var(--surface-2)] text-left transition-colors"><span class="w-7 h-7 rounded-xl flex items-center justify-center" style="background:var(--accent-soft); color:var(--accent-text)"><svg class="icon !w-4 !h-4"><use href="#i-chart"/></svg></span>Riwayat & Alert</button>
               <button type="button" data-page="processes" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-[13px] font-medium hover:bg-[var(--surface-2)] text-left transition-colors"><span class="w-7 h-7 rounded-xl flex items-center justify-center" style="background:var(--warn-soft); color:var(--warn)"><svg class="icon !w-4 !h-4"><use href="#i-cpu"/></svg></span>Proses</button>
@@ -1399,6 +1400,47 @@
         </div>
       </section>
 
+      <!-- ================= PROXMOX MONITORING ================= -->
+      <section class="page-view space-y-5" id="page-proxmox-monitoring">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 class="text-[26px] font-extrabold tracking-tight">Monitoring Proxmox</h1>
+            <p class="text-[13.5px] mt-0.5" style="color:var(--text-2);">Kondisi node, VM/LXC, storage, dan riwayat resource dari Proxmox API</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <select id="pve-monitor-timeframe" class="sel !w-auto !py-1.5 !rounded-full">
+              <option value="1h">1 jam</option><option value="24h" selected>24 jam</option>
+              <option value="7d">7 hari</option><option value="30d">30 hari</option>
+            </select>
+            <button type="button" id="pve-monitor-refresh" class="btn btn-sm !p-2" aria-label="Segarkan monitoring Proxmox"><svg class="icon !w-4 !h-4"><use href="#i-refresh"/></svg></button>
+          </div>
+        </div>
+        <div id="pve-monitor-connection-status" class="space-y-2 text-[12px]"></div>
+        <div id="pve-monitor-stat-grid" class="grid grid-cols-2 xl:grid-cols-4 gap-3.5"></div>
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+          <div class="card overflow-hidden">
+            <div class="px-5 py-4 border-b" style="border-color:var(--line-soft);"><h2 class="font-bold text-[16px]">Node Proxmox</h2><p class="text-[12px]" style="color:var(--text-3);">CPU, RAM, root disk, load average, dan uptime</p></div>
+            <div id="pve-monitor-node-list" class="divide-y" style="border-color:var(--line-soft);"><div class="p-5 text-[13px]" style="color:var(--text-3);">Memuat node Proxmox…</div></div>
+          </div>
+          <div class="card p-5 sm:p-6 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div><h2 class="font-bold text-[16px]">Riwayat node</h2><p id="pve-monitor-node-meta" class="text-[12px] mt-0.5" style="color:var(--text-3);">Pilih node untuk melihat grafik.</p></div>
+              <select id="pve-monitor-node" class="sel !w-auto max-w-full !py-1.5 !rounded-full"><option value="">Tidak ada node online</option></select>
+            </div>
+            <div class="flex items-center gap-4 text-[12px]" style="color:var(--text-2);"><span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full" style="background:var(--accent)"></i>CPU</span><span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-[#0EA5E9]"></i>RAM</span></div>
+            <svg id="pve-monitor-chart" viewBox="0 0 900 220" class="w-full h-auto block"></svg>
+          </div>
+        </div>
+        <div class="card overflow-hidden">
+          <div class="px-5 py-4 border-b flex items-center justify-between gap-3" style="border-color:var(--line-soft);"><div><h2 class="font-bold text-[16px]">Storage Proxmox</h2><p class="text-[12px]" style="color:var(--text-3);">Kapasitas dan ruang tersedia per node</p></div><span id="pve-monitor-storage-count" class="pill pill-muted">0 storage</span></div>
+          <div id="pve-monitor-storage-list" class="divide-y" style="border-color:var(--line-soft);"><div class="p-5 text-[13px]" style="color:var(--text-3);">Memuat storage…</div></div>
+        </div>
+        <div class="card overflow-hidden">
+          <div class="px-5 py-4 border-b flex items-center justify-between gap-3" style="border-color:var(--line-soft);"><div><h2 class="font-bold text-[16px]">VM & LXC</h2><p class="text-[12px]" style="color:var(--text-3);">Pemakaian resource saat ini dari seluruh koneksi Proxmox</p></div><span id="pve-monitor-guest-count" class="pill pill-muted">0 guest</span></div>
+          <div class="overflow-x-auto"><table class="nice-table min-w-[760px]"><thead><tr><th>Guest</th><th>Status</th><th>Jenis / ID</th><th>CPU</th><th>RAM</th><th>Disk</th></tr></thead><tbody id="pve-monitor-guest-list"><tr><td colspan="6" class="text-center py-6" style="color:var(--text-3);">Memuat VM dan LXC…</td></tr></tbody></table></div>
+        </div>
+      </section>
+
       <!-- ================= LAN DEVICE DISCOVERY ================= -->
       <section class="page-view space-y-5" id="page-lan">
         <div class="flex flex-wrap items-end justify-between gap-3">
@@ -1790,6 +1832,7 @@
         <button type="button" data-sheet="services" class="card card-hover !rounded-2xl p-3.5 flex flex-col items-center gap-2"><svg class="icon" style="color:var(--ok)"><use href="#i-layers"/></svg>Servis</button>
         <button type="button" data-sheet="network" class="card card-hover !rounded-2xl p-3.5 flex flex-col items-center gap-2"><svg class="icon" style="color:var(--sky)"><use href="#i-wifi"/></svg>Jaringan</button>
         <button type="button" data-sheet="proxmox" class="card card-hover !rounded-2xl p-3.5 flex flex-col items-center gap-2"><svg class="icon" style="color:var(--accent-text)"><use href="#i-box"/></svg>Proxmox</button>
+        <button type="button" data-sheet="proxmox-monitoring" class="card card-hover !rounded-2xl p-3.5 flex flex-col items-center gap-2"><svg class="icon" style="color:var(--sky)"><use href="#i-chart"/></svg>Monitoring PVE</button>
         <button type="button" data-sheet="lan" class="card card-hover !rounded-2xl p-3.5 flex flex-col items-center gap-2"><svg class="icon" style="color:var(--ok)"><use href="#i-wifi"/></svg>Perangkat LAN</button>
         <button type="button" data-sheet="monitoring" class="card card-hover !rounded-2xl p-3.5 flex flex-col items-center gap-2"><svg class="icon" style="color:var(--accent-text)"><use href="#i-chart"/></svg>Riwayat</button>
         <button type="button" data-sheet="processes" class="card card-hover !rounded-2xl p-3.5 flex flex-col items-center gap-2"><svg class="icon" style="color:var(--warn)"><use href="#i-cpu"/></svg>Proses</button>
@@ -1906,6 +1949,6 @@
   </script>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js"></script>
-  <script src="/assets/app.js?v=20261222-proxmox-lan-1"></script>
+  <script src="/assets/app.js?v=20261222-proxmox-monitoring-1"></script>
 </body>
 </html>
