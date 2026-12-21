@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0B0E14" id="meta-theme-color" />
   <title>Nexthira Home</title>
   <meta name="description" content="Dashboard pribadi untuk memantau dan mengelola server rumah kamu dengan santai, rapi, hangat, dan cepat." />
-  <link rel="stylesheet" href="/assets/app.css?v=20261221-warm-ui">
+  <link rel="stylesheet" href="/assets/feature-components.css?v=20261222-clean-ui">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css">
 
   <!-- Favicon ramah & modern -->
@@ -649,35 +649,7 @@
       #main-area { padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important; }
     }
   
-    /* Repository-generated feature component compatibility with the warm glass UI. */
-    :root {
-      --acid: var(--accent); --acid-dim: var(--accent-soft);
-      --muted: var(--text-2); --faint: var(--text-3);
-      --cyan: var(--accent-2); --amber: var(--warn); --red: var(--bad);
-    }
-    .button {
-      display:inline-flex; align-items:center; justify-content:center; gap:.45rem;
-      min-height:36px; padding:.56rem 1.02rem; border-radius:9999px;
-      border:1px solid var(--line); background:var(--surface-2); color:var(--text);
-      font-size:13px; font-weight:600;
-      transition:transform 200ms var(--ease-spring), background 180ms ease, border-color 180ms ease;
-    }
-    .button:hover:not(:disabled) { background:var(--surface-hover); border-color:var(--line-strong); }
-    .button-primary { background-image:linear-gradient(135deg,var(--accent),var(--accent-2)); color:#fff; border-color:transparent; }
-    .button-primary:hover:not(:disabled) { filter:brightness(1.06); }
-    .button-quiet { background:var(--surface-2); color:var(--text-2); border-color:var(--line); }
-    .button-danger { background:var(--bad-soft); color:var(--bad); border-color:rgba(239,68,68,.24); }
-    .button-small { min-height:30px; padding:.36rem .78rem; font-size:12px; }
-    .button:disabled { opacity:.42; cursor:not-allowed; }
 
-  
-
-  <style id="nexthira-auth-visibility-guard">
-    /* Fail-safe: keep one usable screen visible even if the app bundle fails. */
-    body:not(.nexthira-session-active) #login-view { display: flex !important; }
-    body:not(.nexthira-session-active) #app-view { display: none !important; }
-    body.nexthira-session-active #login-view { display: none !important; }
-    body.nexthira-session-active #app-view { display: flex !important; }
   </style>
 </head>
 <body class="antialiased">
