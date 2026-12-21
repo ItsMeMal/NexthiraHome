@@ -1032,7 +1032,7 @@ async function navigate(page, options) {
   const appShell = $(".app-shell");
   if (appShell) appShell.classList.toggle("terminal-mode", page === "terminal");
   if (page === "terminal") window.scrollTo(0, 0);
-  $("[data-page], [data-mob], [data-sheet]").forEach(b => b.classList.toggle("active", (b.dataset.page || b.dataset.mob || b.dataset.sheet) === page));
+  $$("[data-page], [data-mob], [data-sheet]").forEach(b => b.classList.toggle("active", (b.dataset.page || b.dataset.mob || b.dataset.sheet) === page));
   $$(".page-view").forEach(v => v.classList.toggle("active", v.id === "page-" + page));
   const names = {overview:"Overview",storage:"Storage",network:"Network",monitoring:"Monitoring",files:"File manager",services:"Services",processes:"Processes",logs:"System logs",terminal:"Terminal",apps:"App Store",databases:"Databases",backups:"Backup Center",users:"Users",settings:"System"};
   $("#breadcrumb-current").textContent = names[page] || page;
@@ -1090,7 +1090,7 @@ $("#toggle-password").addEventListener("click", () => {
   $("#toggle-password").textContent = input.type === "password" ? "SHOW" : "HIDE";
 });
 $("#logout-button").addEventListener("click", async () => { try { await api("/api/logout",{method:"POST",body:{}}); } catch(_) {} showLogin(); });
-$("[data-page], [data-mob], [data-sheet]").forEach(b => b.addEventListener("click", () => {
+$$("[data-page], [data-mob], [data-sheet]").forEach(b => b.addEventListener("click", () => {
   const page = b.dataset.page || b.dataset.mob || b.dataset.sheet;
   if (page) navigate(page);
   $("#more-menu")?.classList.add("hidden");
