@@ -568,30 +568,12 @@ function syncBackupScheduleType() {
   const valid = fileMode || Boolean($("#backup-schedule-engine").value && $("#backup-schedule-database").value);
   $("#backup-schedule-form").querySelector('button[type="submit"]').disabled = !valid;
 }
-async function loadSystemBackups() {
-  const data = await api("/api/backups/system");
-  let dbData = {engines:[],databases:[]};
-  try { dbData = await api("/api/databases"); } catch(_) {}
-  state.backupDatabaseSnapshot = dbData;
-  const engineSelect = $("#backup-schedule-engine");
-  const previousEngine = engineSelect.value;
-  const readyEngines = (dbData.engines || []).filter(item => item.ready);
-  engineSelect.innerHTML = readyEngines.map(item => '<option value="' + esc(item.id) + '">' + esc(item.label) + '</option>').join("") || '<option value="">No ready database engine</option>';
-  if (readyEngines.some(item => item.id === previousEngine)) engineSelect.value = previousEngine;
-  syncBackupScheduleDbOptions();
-  syncBackupScheduleType();
-  const backups = data.backups || [];
-  $("#system-backup-list").innerHTML = backups.map(item =>
-    '<div class="database-row"><div class="database-row-icon">▣</div><div class="database-row-main"><strong>' + esc(item.filename) + '</strong><small>' + esc(item.created) + ' · ' + bytes(item.size) + '</small></div><div class="database-row-actions"><button class="button button-quiet button-small" data-system-backup-download="' + esc(item.filename) + '">Download</button></div></div>'
-  ).join("") || '<div class="database-empty">No system file backups created yet.</div>';
-  $("#system-restore-file").innerHTML = backups.map(item => '<option value="' + esc(item.filename) + '">' + esc(item.filename) + '</option>').join("") || '<option value="">No backup archives available</option>';
-  $("#system-restore-file").disabled = !backups.length;
-  $("#system-restore-form").querySelector('button[type="submit"]').disabled = !backups.length;
-  const schedules = data.schedules || [];
-  $("#backup-schedule-list").innerHTML = schedules.map(item => {
-    const target = item.type === "database" ? "Database · " + item.engine + " / " + item.database : "Files · " + item.source;
-    return '<div class="database-row"><div class="database-row-main"><strong>' + esc(target) + '</strong><small>Every ' + esc(item.interval_hours) + 'h · keep ' + esc(item.retention_days) + 'd · next ' + new Date(item.next_run * 1000).toLocaleString() + (item.last_error ? ' · ERROR: ' + esc(item.last_error) : "") + '</small></div><div class="database-row-actions"><button class="button button-danger button-small" data-backup-schedule-delete="' + esc(item.id) + '">Remove</button></div></div>';
-  }).join("") || '<div class="database-empty">No scheduled backups configured.</div>';
+async function loadSystemBackups(){
+ const d=await api("/api/backups/system");let db={engines:[],databases:[]};try{db=await api("/api/databases");}catch(_){}state.backupDatabaseSnapshot=db;
+ const sel=$("#backup-schedule-engine"),prev=sel.value,ready=(db.engines||[]).filter(x=>x.ready);sel.innerHTML=ready.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.label)+'</option>').join("")||'<option value="">Tidak ada mesin siap</option>';if(ready.some(x=>x.id===prev))sel.value=prev;syncBackupScheduleDbOptions();syncBackupScheduleType();
+ const backups=d.backups||[];$("#system-backup-list").innerHTML=backups.map(x=>'<div class="px-5 py-3.5 flex flex-wrap justify-between items-center gap-3 text-[13px] hover:bg-[var(--surface-2)] transition-colors"><div class="flex items-center gap-3 min-w-0"><span class="w-9 h-9 rounded-[12px] flex items-center justify-center" style="background:var(--accent-soft);color:var(--accent-text);">▣</span><div class="min-w-0"><strong class="font-mono text-[12px]">'+esc(x.filename)+'</strong><div class="text-[11.5px]" style="color:var(--text-3);">'+esc(x.created)+' · '+bytes(x.size)+'</div></div></div><button class="btn btn-sm" data-system-backup-download="'+esc(x.filename)+'">Unduh</button></div>').join("")||'<div class="p-8 text-center text-[13px]" style="color:var(--text-3);">Belum ada backup file sistem.</div>';
+ $("#system-restore-file").innerHTML=backups.map(x=>'<option value="'+esc(x.filename)+'">'+esc(x.filename)+'</option>').join("")||'<option value="">Tidak ada arsip backup</option>';$("#system-restore-file").disabled=!backups.length;$("#system-restore-form").querySelector('button[type="submit"]').disabled=!backups.length;
+ const schedules=d.schedules||[];$("#backup-schedule-list").innerHTML=schedules.map(x=>{const target=x.type==="database"?"Database · "+x.engine+" / "+x.database:"File · "+x.source;return '<div class="px-5 py-3.5 flex flex-wrap justify-between items-center gap-3 text-[13px] hover:bg-[var(--surface-2)] transition-colors"><div class="min-w-0"><strong>'+esc(target)+'</strong><div class="text-[11.5px]" style="color:var(--text-3);">Setiap '+esc(x.interval_hours)+' jam · simpan '+esc(x.retention_days)+' hari · berikutnya '+new Date(x.next_run*1000).toLocaleString()+(x.last_error?" · ERROR: "+esc(x.last_error):"")+'</div></div><button class="btn btn-sm btn-danger" data-backup-schedule-delete="'+esc(x.id)+'">Hapus jadwal</button></div>';}).join("")||'<div class="p-8 text-center text-[13px]" style="color:var(--text-3);">Belum ada jadwal backup.</div>';
 }
 async function downloadSystemBackup(filename) {
   const response = await fetch("/api/backups/system/download/" + encodeURIComponent(filename), {credentials:"same-origin"});
@@ -624,74 +606,27 @@ async function loadMonitoring(){
  $("#monitor-alert-list").innerHTML=alerts.map(a=>'<div class="p-3.5 rounded-2xl flex justify-between items-center gap-3 text-[13px]" style="background:var(--surface-2);"><div class="min-w-0"><strong class="capitalize">'+esc(a.metric)+' '+Number(a.value).toFixed(1)+(a.metric==="temperature"?" °C":"%")+' (batas '+esc(a.threshold)+')</strong><div class="text-[11.5px]" style="color:var(--text-3);">'+(a.resolved_at?"Sudah normal":"Masih aktif")+(a.acknowledged_at?" • Sudah dibaca":"")+' · '+new Date(a.ts*1000).toLocaleString()+'</div></div>'+(!a.acknowledged_at?'<button class="btn btn-sm shrink-0" data-alert-ack="'+a.id+'">Oke</button>':"")+'</div>').join("")||'<div class="text-[13px] py-4 text-center" style="color:var(--text-3);">Semua rapi, nggak ada alert aktif.</div>';
 }
 
-async function loadAppUpdate(force) {
-  $("#app-update-summary").textContent = "Checking repository main…";
-  try {
-    const data = await api("/api/system/app-update" + (force ? "?force=true" : ""));
-    const installed = data.installed_commit && data.installed_commit !== "unknown" ? data.installed_commit.slice(0,7) : "unknown";
-    const latest = data.latest_short || "unavailable";
-    $("#app-update-details").innerHTML = '<div class="setting-row"><span>INSTALLED BUILD</span><strong>' + esc(installed) + '</strong></div><div class="setting-row"><span>LATEST MAIN</span><strong>' + esc(latest) + '</strong></div>' +
-      (data.latest_message ? '<div class="setting-row"><span>LATEST COMMIT</span><strong>' + esc(data.latest_message) + '</strong></div>' : "") +
-      (data.latest_date ? '<div class="setting-row"><span>COMMIT DATE</span><strong>' + esc(new Date(data.latest_date).toLocaleString()) + '</strong></div>' : "");
-    $("#app-update-led").classList.toggle("update-available", data.update_available === true);
-    if (data.update_available === true) $("#app-update-summary").textContent = "A newer NexthiraHome commit is available.";
-    else if (data.error) $("#app-update-summary").textContent = "Update check failed: " + data.error;
-    else if (!data.installed_build_known) $("#app-update-summary").textContent = "Installed build is unknown. Re-run install.sh from a Git clone to register this build.";
-    else $("#app-update-summary").textContent = "NexthiraHome is up to date.";
-    $("#app-update-command").textContent = data.update_available && !String(data.update_command || "").startsWith("git -C ") ? "cd /path/to/NexthiraHome\n" + data.update_command : data.update_command;
-    $("#app-update-command").classList.toggle("hidden", !data.update_available);
-  } catch(error) { $("#app-update-summary").textContent = error.message; }
+async function loadAppUpdate(force){
+ $("#app-update-summary").textContent="Memeriksa branch main…";
+ try{const d=await api("/api/system/app-update"+(force?"?force=true":"")),installed=d.installed_commit&&d.installed_commit!=="unknown"?d.installed_commit.slice(0,7):"unknown";
+ $("#app-update-details").innerHTML='<div class="py-2.5 flex justify-between gap-3"><span style="color:var(--text-3);">Build terpasang</span><strong class="text-right">'+esc(installed)+'</strong></div><div class="py-2.5 flex justify-between gap-3"><span style="color:var(--text-3);">Main terbaru</span><strong class="text-right">'+esc(d.latest_short||"unavailable")+'</strong></div>'+(d.latest_message?'<div class="py-2.5 flex justify-between gap-3"><span style="color:var(--text-3);">Commit terbaru</span><strong class="text-right">'+esc(d.latest_message)+'</strong></div>':"")+(d.latest_date?'<div class="py-2.5 flex justify-between gap-3"><span style="color:var(--text-3);">Tanggal commit</span><strong class="text-right">'+esc(new Date(d.latest_date).toLocaleString())+'</strong></div>':"");
+ $("#app-update-led").classList.toggle("update-available",d.update_available===true);$("#app-update-summary").textContent=d.update_available?"Versi NexthiraHome yang lebih baru tersedia.":d.error?"Pemeriksaan update gagal: "+d.error:!d.installed_build_known?"Build terpasang tidak diketahui. Jalankan ulang install.sh dari Git clone.":"NexthiraHome sudah versi terbaru.";
+ $("#app-update-command").textContent=d.update_available&&!String(d.update_command||"").startsWith("git -C ")?"cd /path/to/NexthiraHome\n"+d.update_command:d.update_command;$("#app-update-command").classList.toggle("hidden",!d.update_available);
+ }catch(e){$("#app-update-summary").textContent=e.message;}
 }
 
-async function loadSystem() {
-  const d = await api("/api/system/info");
-  const p = d.platform || {};
-  const pretty = p.os_name || (d.os_release.match(/PRETTY_NAME="([^"]+)"/) || [,"Unknown OS"])[1];
-  const rows = [
-    ["HOSTNAME",d.hostname],["OPERATING SYSTEM",pretty],["OS FAMILY",p.os_family || "unknown"],
-    ["RUNTIME MODE",p.mode || "unknown"],["KERNEL",d.kernel],["ARCHITECTURE",d.architecture],
-    ["PYTHON",d.python],["PACKAGE MANAGER",d.package_manager],["INIT SYSTEM",p.init_system || "none"],
-    ["PRIVILEGE",p.is_root ? "Root" : "Unprivileged"]
-  ];
-  $("#system-details").innerHTML = rows.map(r => '<div class="setting-row"><span>' + r[0] + '</span><strong>' + esc(r[1]) + '</strong></div>').join("");
-  const names = {
-    system_metrics:"Host metrics",terminal:"Web terminal",package_updates:"OS package updates",
-    service_management:"Service management",system_logs:"System logs",user_management:"Linux users",
-    storage_management:"Disk and mount controls",smart_health:"SMART health",database_management:"Database manager",
-    app_store:"Docker App Store",power_management:"Host power controls",network_diagnostics:"Network diagnostics",
-    backup_restore:"Backup and restore"
-  };
-  const capabilities = p.capabilities || {};
-  $("#platform-capabilities").innerHTML = '<div class="capability-heading">DETECTED FEATURE SUPPORT · ' + esc(String(p.mode || "unknown").toUpperCase()) + '</div>' +
-    Object.entries(names).map(([key,label]) => {
-      const capability = capabilities[key] || {};
-      const available = capability.supported === true;
-      return '<div class="platform-capability"><span><strong>' + label + '</strong><small>' + esc(capability.reason || "Capability was not reported by this OS adapter.") + '</small></span><b class="' + (available ? 'capability-supported' : 'capability-unavailable') + '">' + (available ? 'AVAILABLE' : 'UNAVAILABLE') + '</b></div>';
-    }).join("");
-  const gatedPages = {
-    storage:"storage_management",services:"service_management",logs:"system_logs",
-    apps:"app_store",databases:"database_management",users:"user_management",terminal:"terminal"
-  };
-  Object.entries(gatedPages).forEach(([page,key]) => {
-    const supported = Boolean(capabilities[key] && capabilities[key].supported);
-    document.querySelectorAll('[data-page="' + page + '"], [data-mob="' + page + '"], [data-sheet="' + page + '"]').forEach(item => item.classList.toggle("hidden", !supported));
-  });
-  const packageCapability = capabilities.package_updates || {};
-  $("#run-update").disabled = packageCapability.supported !== true;
-  $("#package-update-description").textContent = packageCapability.supported
-    ? "NexthiraHome detected " + (p.package_manager || "a package manager") + " and will use it for system updates."
-    : (packageCapability.reason || "System package updates are unavailable in this environment.");
-  const powerCapability = capabilities.power_management || {};
-  document.querySelectorAll("[data-power]").forEach(button => { button.disabled = powerCapability.supported !== true; });
-  $("#power-description").textContent = powerCapability.supported
-    ? "Power actions are handled by " + (p.init_system || "the detected init system") + "."
-    : (powerCapability.reason || "Host restart and shutdown are not available in this environment.");
-  const userCapability = capabilities.user_management || {};
-  const addUser = $("#add-user-open");
-  if (addUser) addUser.disabled = userCapability.supported !== true;
-  const accessLevel = $("#access-level");
-  if (accessLevel) accessLevel.textContent = p.is_root ? "ROOT ACCESS" : "UNPRIVILEGED";
-  $("#kernel-value").textContent = d.kernel; $("#footer-kernel").textContent = d.kernel; $("#terminal-host").textContent = d.hostname; $("#host-platform").textContent = pretty;
+async function loadSystem(){
+ const d=await api("/api/system/info"),p=d.platform||{},pretty=p.os_name||(d.os_release.match(/PRETTY_NAME="([^"]+)"/)||[,"Unknown OS"])[1];
+ const rows=[["Nama server",d.hostname],["Sistem",pretty],["Keluarga OS",p.os_family||"unknown"],["Mode runtime",p.mode||"unknown"],["Kernel",d.kernel],["Arsitektur",d.architecture],["Python",d.python],["Paket manager",d.package_manager],["Init system",p.init_system||"none"],["Hak akses",p.is_root?"Root":"Unprivileged"]];
+ $("#system-details").innerHTML=rows.map(r=>'<div class="py-2.5 flex justify-between gap-3"><span style="color:var(--text-3);">'+esc(r[0])+'</span><strong class="font-semibold text-right">'+esc(r[1])+'</strong></div>').join("");
+ const names={system_metrics:"Metrik host",terminal:"Terminal web",package_updates:"Update paket OS",service_management:"Manajemen servis",system_logs:"Log sistem",user_management:"Pengguna Linux",storage_management:"Disk dan mount",smart_health:"SMART health",database_management:"Manajer database",app_store:"App Store Docker",power_management:"Kontrol daya host",network_diagnostics:"Diagnostik jaringan",backup_restore:"Backup dan pemulihan"},caps=p.capabilities||{};
+ $("#platform-capabilities").innerHTML='<div class="capability-heading">DUKUNGAN FITUR · '+esc(String(p.mode||"unknown").toUpperCase())+'</div>'+Object.entries(names).map(([k,label])=>{const c=caps[k]||{},ok=c.supported===true;return '<div class="platform-capability"><span><strong>'+label+'</strong><small>'+esc(c.reason||"Tidak dilaporkan oleh adapter OS.")+'</small></span><b class="'+(ok?"capability-supported":"capability-unavailable")+'">'+(ok?"TERSEDIA":"TIDAK TERSEDIA")+'</b></div>';}).join("");
+ const gated={storage:"storage_management",services:"service_management",logs:"system_logs",apps:"app_store",databases:"database_management",users:"user_management",terminal:"terminal"};
+ Object.entries(gated).forEach(([page,key])=>{const ok=Boolean(caps[key]&&caps[key].supported);document.querySelectorAll('[data-page="'+page+'"],[data-mob="'+page+'"],[data-sheet="'+page+'"]').forEach(el=>el.classList.toggle("hidden",!ok));});
+ const pack=caps.package_updates||{};$("#run-update").disabled=pack.supported!==true;$("#package-update-description").textContent=pack.supported?"NexthiraHome mendeteksi "+(p.package_manager||"package manager")+" untuk update sistem.":(pack.reason||"Update paket tidak tersedia di lingkungan ini.");
+ const power=caps.power_management||{};document.querySelectorAll("[data-power]").forEach(b=>b.disabled=power.supported!==true);$("#power-description").textContent=power.supported?"Kontrol daya ditangani oleh "+(p.init_system||"init system")+".":(power.reason||"Restart dan shutdown tidak tersedia di lingkungan ini.");
+ const add=$("#add-user-open");if(add)add.disabled=(caps.user_management||{}).supported!==true;const access=$("#access-level");if(access)access.textContent=p.is_root?"ROOT ACCESS":"UNPRIVILEGED";
+ $("#kernel-value").textContent=d.kernel;$("#footer-kernel").textContent=d.kernel;$("#terminal-host").textContent=d.hostname;$("#host-platform").textContent=pretty;
 }
 async function refreshAll() {
   try {
@@ -708,80 +643,39 @@ function readRoute() {
   const params = new URLSearchParams(queryPart || "");
   return { page, filePath: page === "files" ? (params.get("path") || "/") : null };
 }
-function renderAppStore(data) {
-  state.appStoreData = data;
-  const runtime = data.runtime || {};
-  const ready = runtime.installed && runtime.running;
-  const badge = $("#app-runtime-badge");
-  badge.className = "app-runtime-badge " + (ready ? "good" : runtime.installed ? "warning" : "muted");
-  badge.textContent = ready ? "READY" : runtime.installed ? "STOPPED" : "NOT INSTALLED";
-  if (!runtime.installed) {
-    $("#app-runtime-summary").textContent = "Docker Engine is not installed. The App Store uses Docker only for catalog apps; NexthiraHome itself does not depend on it.";
-  } else if (!runtime.running) {
-    $("#app-runtime-summary").textContent = "Docker is installed but the daemon is unavailable. " + (runtime.error || "Start the Docker service to install and manage apps.");
-  } else {
-    $("#app-runtime-summary").textContent = "Docker Engine " + (runtime.version || "") + " is running on " + (runtime.architecture || "this device") + ".";
-  }
-  const runtimeAction = $("#app-runtime-action");
-  runtimeAction.classList.toggle("hidden", Boolean(ready));
-  runtimeAction.dataset.runtimeAction = runtime.installed ? "start" : "install";
-  runtimeAction.textContent = runtime.installed ? "Start Docker Engine" : "Install Docker Engine";
 
-  const catalog = data.catalog || [];
-  $("#app-catalog-count").textContent = catalog.length + " APPS";
-  $("#app-catalog-grid").innerHTML = catalog.map(app => {
-    const status = app.installed ? "INSTALLED" : app.compatible ? "AVAILABLE" : "UNSUPPORTED";
-    const tone = app.installed ? "installed" : app.compatible ? "available" : "unsupported";
-    const ports = (app.ports || []).map(port => esc(port.label) + " · " + esc(port.host)).join(" / ");
-    const disabled = !ready || !app.compatible || app.installed;
-    const note = !app.compatible ? app.reason : app.installed ? "Already installed on this device." : (app.resource_level === "heavy" ? "Higher resource use · better suited to a device with more memory." : app.resource_level === "medium" ? "Moderate resource use." : "Lightweight for a small home server.");
-    const security = app.security_note ? '<div class="app-card-warning">' + esc(app.security_note) + '</div>' : "";
-    return '<article class="app-card">' +
-      '<div class="app-card-top"><span class="app-card-icon">' + esc(app.icon || "📦") + '</span><span class="app-card-status ' + tone + '">' + status + '</span></div>' +
-      '<div class="app-card-title"><h3>' + esc(app.name) + '</h3><span>' + esc(app.category) + '</span></div>' +
-      '<p class="app-card-description">' + esc(app.description) + '</p>' + security +
-      '<div class="app-card-meta"><span>IMAGE</span><code>' + esc(app.image) + '</code></div>' +
-      '<div class="app-card-meta"><span>PORTS</span><small>' + ports + '</small></div>' +
-      '<div class="app-card-foot"><small>' + esc(note) + '</small><button class="button button-primary button-small" data-app-install="' + esc(app.id) + '"' + (disabled ? " disabled" : "") + '>' + (app.installed ? "Installed" : "Install") + '</button></div>' +
-    '</article>';
-  }).join("") || '<div class="database-empty">No apps are available in the catalog.</div>';
+function renderOverviewApps(data){
+ const wrap=$("#overview-apps");if(!wrap)return;const installed=data.installed||[];
+ const cards=installed.map(a=>{const running=(a.state||a.status)==="running",port=a.primary_port||a.port||"—";return '<div class="card card-hover p-4 flex items-center justify-between gap-3"><div class="flex items-center gap-3.5 min-w-0">'+appSquircle(a.id,a.icon)+'<div class="min-w-0"><div class="font-bold text-[14.5px] truncate">'+esc(a.name)+'</div><div class="text-[12px] flex items-center gap-1.5 mt-0.5" style="color:var(--text-3);"><span class="w-2 h-2 rounded-full" style="background:'+(running?"var(--ok)":"var(--warn)")+';"></span><span>'+(running?"Jalan lancar":"Berhenti")+(port!=="—"?" · :"+esc(port):" · tanpa port web")+'</span></div></div></div><div class="flex items-center gap-1.5 shrink-0"><button class="btn btn-sm !p-2" data-ov-applog="'+esc(a.id)+'" data-ov-appname="'+esc(a.name)+'" title="Lihat log"><svg class="icon !w-3.5 !h-3.5"><use href="#i-file"/></svg></button><button class="btn btn-sm !px-3" data-go="apps">Atur</button></div></div>';});
+ cards.push('<button data-go="apps" class="card card-hover p-4 flex items-center justify-center gap-2.5 text-[13.5px] font-semibold cursor-pointer" style="border-style:dashed;border-width:1.5px;color:var(--text-2);background:transparent;box-shadow:none;"><span class="w-9 h-9 rounded-full flex items-center justify-center" style="background:var(--surface-2);"><svg class="icon !w-4 !h-4"><use href="#i-plus"/></svg></span>Pasang aplikasi lain</button>');
+ wrap.innerHTML=cards.join("");$("#overview-apps [data-go]").forEach(b=>b.onclick=()=>navigate(b.dataset.go));
+ $("#overview-apps [data-ov-applog]").forEach(b=>b.onclick=async()=>{try{const d=await api("/api/apps/"+encodeURIComponent(b.dataset.ovApplog)+"/logs");$("#app-logs-title").textContent="Log "+b.dataset.ovAppname;$("#app-logs-output").textContent=d.output||"Tidak ada output log.";$("#app-logs-modal").classList.remove("hidden");}catch(e){toast(e.message,true);}});
+}
+async function loadOverviewApps(){if(state.overviewAppsLoaded)return;const data=state.appStoreData||await api("/api/apps");state.appStoreData=data;renderOverviewApps(data);state.overviewAppsLoaded=true;}
 
-  const installed = data.installed || [];
-  $("#app-installed-count").textContent = installed.length + " INSTALLED";
-  $("#app-installed-list").innerHTML = installed.map(app => {
-    const running = app.state === "running";
-    const portText = app.primary_port ? "Web UI · " + app.primary_port : "No published web port";
-    const access = app.primary_port ? '<a class="button button-quiet button-small" href="' + esc(location.protocol + "//" + location.hostname + ":" + app.primary_port) + '" target="_blank" rel="noopener">Open</a>' : "";
-    return '<div class="app-installed-row">' +
-      '<span class="app-card-icon compact">' + esc((catalog.find(item => item.id === app.id) || {}).icon || "📦") + '</span>' +
-      '<div class="app-installed-main"><strong>' + esc(app.name) + '</strong><small>' + esc(app.image) + ' · ' + esc(portText) + '</small><span class="app-installed-state ' + (running ? "running" : "stopped") + '">' + esc(app.status || app.state) + '</span></div>' +
-      '<div class="app-installed-actions">' + access +
-      '<button class="button button-quiet button-small" data-app-action="' + (running ? "stop" : "start") + '" data-app-id="' + esc(app.id) + '">' + (running ? "Stop" : "Start") + '</button>' +
-      '<button class="button button-quiet button-small" data-app-action="restart" data-app-id="' + esc(app.id) + '">Restart</button>' +
-      '<button class="button button-quiet button-small" data-app-logs="' + esc(app.id) + '">Logs</button>' +
-      '<button class="button button-danger button-small" data-app-uninstall="' + esc(app.id) + '">Uninstall</button></div></div>';
-  }).join("") || '<div class="database-empty">No catalog apps installed yet.</div>';
-
-  const operation = data.operation;
-  const operationPanel = $("#app-operation-panel");
-  operationPanel.classList.toggle("hidden", !operation);
-  if (operation) {
-    const app = catalog.find(item => item.id === operation.app_id);
-    $("#app-operation-title").textContent = operation.type === "runtime-install" ? "Installing Docker Engine" : operation.type === "runtime-start" ? "Starting Docker Engine" : (app ? app.name : "App Store") + " · " + operation.type;
-    $("#app-operation-status").className = "app-runtime-badge " + (operation.status === "running" ? "warning" : operation.status === "completed" ? "good" : "error");
-    $("#app-operation-status").textContent = String(operation.status || "unknown").toUpperCase();
-    $("#app-operation-message").textContent = operation.message || "Working…";
-    $("#app-operation-output").textContent = operation.output || "Waiting for command output…";
-  }
+function renderAppStore(data){
+ state.appStoreData=data;renderOverviewApps(data);
+ const runtime=data.runtime||{},ready=Boolean(runtime.installed&&runtime.running),badge=$("#app-runtime-badge");
+ badge.className="app-runtime-badge "+(ready?"good":runtime.installed?"warning":"muted");badge.textContent=ready?"READY":runtime.installed?"STOPPED":"NOT INSTALLED";
+ $("#app-runtime-summary").textContent=!runtime.installed?"Docker Engine belum terpasang. App Store menggunakan Docker hanya untuk katalog aplikasi; NexthiraHome tidak bergantung pada Docker.":!runtime.running?"Docker terpasang tetapi daemon tidak berjalan. "+(runtime.error||"Jalankan Docker untuk mengelola aplikasi."):"Docker Engine "+(runtime.version||"")+" berjalan pada "+(runtime.architecture||"perangkat ini")+".";
+ const action=$("#app-runtime-action");action.classList.toggle("hidden",ready);action.dataset.runtimeAction=runtime.installed?"start":"install";action.textContent=runtime.installed?"Start Docker Engine":"Install Docker Engine";
+ const catalog=data.catalog||[],categories=["Semua",...new Set(catalog.map(x=>x.category).filter(Boolean))];if(!categories.includes(state.appCategory))state.appCategory="Semua";
+ $("#app-cat-pills").innerHTML=categories.map(c=>'<button class="btn btn-sm '+(state.appCategory===c?"btn-primary":"")+'" data-app-category="'+esc(c)+'">'+esc(c)+'</button>').join("");
+ $("#app-cat-pills [data-app-category]").forEach(b=>b.addEventListener("click",()=>{state.appCategory=b.dataset.appCategory;renderAppStore(state.appStoreData);}));
+ const visible=state.appCategory==="Semua"?catalog:catalog.filter(x=>x.category===state.appCategory);$("#app-catalog-count").textContent=visible.length+" pilihan";
+ $("#app-catalog-grid").innerHTML=visible.map(app=>{
+  const installed=Boolean(app.installed),compatible=app.compatible!==false,port=(app.ports||[])[0],portText=port?(port.label?port.label+" · ":"")+port.host:"Port —",status=installed?"Terpasang":compatible?"Tersedia":"Tidak didukung",tone=installed?"pill-ok":compatible?"pill-muted":"pill-warn";
+  const note=!compatible?(app.reason||"Tidak kompatibel dengan perangkat ini."):app.security_note||"";
+  return '<article class="card card-hover p-5 flex flex-col justify-between gap-4"><div class="space-y-3"><div class="flex items-start justify-between gap-2"><div class="flex items-center gap-3.5">'+appSquircle(app.id,app.icon)+'<div><strong class="block text-[15.5px] font-bold">'+esc(app.name)+'</strong><span class="text-[12px]" style="color:var(--text-3);">'+esc(app.category||"Aplikasi")+(app.resource_level?" • "+esc(app.resource_level):"")+'</span></div></div><span class="pill '+tone+'">'+status+'</span></div><p class="text-[13px] leading-relaxed" style="color:var(--text-2);">'+esc(app.description)+'</p>'+(note?'<p class="text-[11.5px] leading-relaxed" style="color:'+(app.security_note?"var(--warn)":"var(--text-3)")+';">'+esc(note)+'</p>':"")+(app.image?'<div class="text-[11px] font-mono truncate" style="color:var(--text-3);">'+esc(app.image)+'</div>':"")+'</div><div class="pt-3.5 border-t flex items-center justify-between gap-2" style="border-color:var(--line-soft);"><span class="text-[12px] font-mono" style="color:var(--text-3);">'+esc(portText)+'</span><button class="btn btn-sm '+(!installed&&ready&&compatible?"btn-primary":"")+'" data-app-install="'+esc(app.id)+'" '+(installed||!ready||!compatible?"disabled":"")+'>'+(installed?"Sudah ada":compatible?"Pasang":"Tidak tersedia")+'</button></div></article>';
+ }).join("")||'<div class="p-10 text-center text-[13.5px]" style="color:var(--text-3);">Tidak ada aplikasi pada kategori ini.</div>';
+ const installed=data.installed||[];$("#app-installed-count").textContent=installed.length+" aplikasi";
+ $("#app-installed-list").innerHTML=installed.map(a=>{const running=a.state==="running"||a.status==="running",port=a.primary_port||a.port||null,icon=(catalog.find(x=>x.id===a.id)||{}).icon,access=port?'<a class="btn btn-sm" href="'+esc(location.protocol+"//"+location.hostname+":"+port)+'" target="_blank" rel="noopener">Buka</a>':"";return '<div class="px-5 py-4 flex flex-wrap items-center justify-between gap-3 hover:bg-[var(--surface-2)] transition-colors"><div class="flex items-center gap-3.5 min-w-0">'+appSquircle(a.id,icon,'!w-11 !h-11')+'<div class="min-w-0"><div class="flex flex-wrap items-center gap-2"><strong class="text-[14.5px]">'+esc(a.name)+'</strong><span class="pill '+(running?"pill-ok":"pill-warn")+'">'+(running?"Jalan":"Berhenti")+'</span></div><div class="text-[12px] mt-0.5 truncate" style="color:var(--text-3);">'+(port?"Port :"+esc(port):"Tidak ada port web")+(a.data_dir?" • "+esc(a.data_dir):"")+'</div></div></div><div class="flex flex-wrap gap-1.5">'+access+'<button class="btn btn-sm" data-app-action="'+(running?"stop":"start")+'" data-app-id="'+esc(a.id)+'">'+(running?"Stop":"Start")+'</button><button class="btn btn-sm" data-app-action="restart" data-app-id="'+esc(a.id)+'">Restart</button><button class="btn btn-sm" data-app-logs="'+esc(a.id)+'" data-app-name="'+esc(a.name)+'">Log</button><button class="btn btn-sm btn-danger" data-app-uninstall="'+esc(a.id)+'">Hapus</button></div></div>';}).join("")||'<div class="p-10 text-center text-[13.5px]" style="color:var(--text-3);">Belum ada aplikasi yang dipasang.</div>';
+ const op=data.operation,panel=$("#app-operation-panel");panel.classList.toggle("hidden",!op);if(op){const app=catalog.find(x=>x.id===op.app_id);$("#app-operation-title").textContent=op.type==="runtime-install"?"Installing Docker Engine":op.type==="runtime-start"?"Starting Docker Engine":(app?app.name:"App Store")+" · "+op.type;$("#app-operation-status").className="app-runtime-badge "+(op.status==="running"?"warning":op.status==="completed"?"good":"error");$("#app-operation-status").textContent=String(op.status||"unknown").toUpperCase();$("#app-operation-message").textContent=op.message||"Working…";$("#app-operation-output").textContent=op.output||"Waiting for command output…";}
 }
 
-async function loadAppStore() {
-  if (state.appStorePollTimer) { clearTimeout(state.appStorePollTimer); state.appStorePollTimer = null; }
-  const data = await api("/api/apps");
-  renderAppStore(data);
-  if (data.operation && data.operation.status === "running" && state.page === "apps") {
-    state.appStorePollTimer = setTimeout(() => loadAppStore().catch(error => toast(error.message, true)), 2200);
-  }
+async function loadAppStore(){
+ if(state.appStorePollTimer){clearTimeout(state.appStorePollTimer);state.appStorePollTimer=null;}const d=await api("/api/apps");renderAppStore(d);
+ if(d.operation&&d.operation.status==="running"&&state.page==="apps")state.appStorePollTimer=setTimeout(()=>loadAppStore().catch(e=>toast(e.message,true)),2200);
 }
 
 function openAppInstall(appId) {
