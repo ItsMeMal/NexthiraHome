@@ -136,6 +136,11 @@ if is_termux; then
   printf '{"commit":"%s","installed_at":"%s"}\n' "$BUILD_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$DATA_DIR/build.json"
   chmod 0640 "$DATA_DIR/build.json"
   create_termux_launcher
+  if [[ -s "$DATA_DIR/nexthira-home.pid" ]] && kill -0 "$(cat "$DATA_DIR/nexthira-home.pid")" 2>/dev/null; then
+    "$PREFIX/bin/nexthira-home" restart
+  else
+    "$PREFIX/bin/nexthira-home" start
+  fi
   echo
   echo "NexthiraHome installed for Termux."
   echo "Start:   $PREFIX/bin/nexthira-home start"
@@ -237,7 +242,12 @@ TimeoutStopSec=15
 WantedBy=multi-user.target
 EOF
   systemctl daemon-reload
-  systemctl enable --now "$APP_NAME"
+  systemctl enable "$APP_NAME"
+  if systemctl is-active --quiet "$APP_NAME"; then
+    systemctl restart "$APP_NAME"
+  else
+    systemctl start "$APP_NAME"
+  fi
 elif command -v rc-update >/dev/null 2>&1 && command -v rc-service >/dev/null 2>&1; then
   cat > /etc/init.d/nexthira-home <<EOF
 #!/sbin/openrc-run
@@ -250,7 +260,11 @@ error_log="$LOG_DIR/nexthira-home.log"
 EOF
   chmod 0755 /etc/init.d/nexthira-home
   rc-update add nexthira-home default
-  rc-service nexthira-home start
+  if rc-service nexthira-home status >/dev/null 2>&1; then
+    rc-service nexthira-home restart
+  else
+    rc-service nexthira-home start
+  fi
 else
   echo "No supported init manager detected. Use: $APP_DIR/run.sh"
 fi
