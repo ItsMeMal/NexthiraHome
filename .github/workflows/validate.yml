@@ -42,6 +42,10 @@ jobs:
           if (!/type="submit"[^>]*login-submit/.test(html)) throw new Error("Login submit loading class is missing");
           if (!html.includes("/assets/app.js?v=20261222-startup-fix")) throw new Error("Startup script cache key was not bumped");
           if (!html.includes("nexthira-auth-visibility-guard")) throw new Error("Login visibility fallback is missing");
+          if (!html.includes('class="desktop-navbar items-center')) throw new Error("Desktop navigation hook is missing");
+          if (!html.includes('class="mobile-dock fixed')) throw new Error("Mobile navigation hook is missing");
+          if (!html.includes(".desktop-navbar { display: flex !important;")) throw new Error("Desktop navigation visibility rule is missing");
+          if (!html.includes("@media (max-width: 1023px)")) throw new Error("Responsive navigation breakpoint is missing");
           if (!html.includes("showStartupError")) throw new Error("Startup error reporting is missing");
           const installer = fs.readFileSync("install.sh", "utf8");
           if (!installer.includes('systemctl restart "$APP_NAME"')) throw new Error("Systemd service restart is missing after install");
