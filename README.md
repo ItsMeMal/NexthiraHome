@@ -84,6 +84,12 @@ Add one or more Proxmox VE servers from the dashboard using an HTTPS URL and a d
 - TLS certificate verification is enabled by default. Disable it only for a self-signed certificate on a trusted network.
 - The API token must have the appropriate Proxmox ACL permissions for inventory and power actions.
 
+## Proxmox Monitoring
+
+The separate Proxmox Monitoring page reads node status, node RRD history, VM/LXC resource usage, and per-node storage inventory directly from each configured Proxmox API connection. It supports 1-hour, 24-hour, 7-day, and 30-day RRD windows. It does not replace the existing host monitoring history and does not install Prometheus or Grafana.
+
+The configured API token needs read-only `Sys.Audit`, `VM.Audit`, and `Datastore.Audit` permissions propagated to the relevant resources. Monitoring performs read-only API requests; existing guest power actions remain in Proxmox Manager.
+
 ## LAN Device Discovery
 
 The LAN page scans only private IPv4 subnets directly attached to the NexthiraHome host, with a maximum of 256 addresses per scan. It uses ping responses and the local neighbor table to report discovered IP/MAC information. Devices with a known MAC address can receive a Wake-on-LAN packet on UDP port 9.

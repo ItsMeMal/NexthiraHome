@@ -1,6 +1,6 @@
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
-const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL" };
+const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL", proxmoxMonitoring: null };
 
 function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
 
@@ -723,7 +723,7 @@ async function refreshAll() {
     renderNetwork(results[2]); renderServices(results[3].services || []); renderProcesses(results[4].processes || [], "#overview-processes");
   } catch(e) { $("#sidebar-led").classList.add("offline"); toast(e.message, true); }
 }
-const ROUTABLE_PAGES = new Set(["overview","storage","network","proxmox","lan","monitoring","files","services","processes","logs","terminal","apps","databases","backups","users","settings"]);
+const ROUTABLE_PAGES = new Set(["overview","storage","network","proxmox","proxmox-monitoring","lan","monitoring","files","services","processes","logs","terminal","apps","databases","backups","users","settings"]);
 function readRoute() {
   const raw = location.hash.replace(/^#\/?/, "");
   const [pagePart, queryPart] = raw.split("?");
@@ -881,6 +881,58 @@ async function loadProxmoxData(){
   }).join("")||'<div class="p-5 text-[13px]" style="color:var(--text-3);">'+(connections.length?"Belum ada VM atau LXC yang ditemukan.":"Tambahkan server Proxmox untuk mulai melihat VM dan LXC.")+'</div>';
 }
 
+function proxmoxMonitorPath(samples, key) {
+  const values = (samples || []).map(item => item[key]).filter(value => value != null && Number.isFinite(Number(value)));
+  if (!values.length) return "";
+  const width = 850, height = 160, left = 25, top = 16;
+  return values.map((value,index) => {
+    const x = left + (values.length < 2 ? 0 : index / (values.length - 1) * width);
+    const y = top + height - Math.max(0,Math.min(100,Number(value))) / 100 * height;
+    return (index ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
+  }).join(" ");
+}
+function renderProxmoxMonitoring(data) {
+  const summary=data.summary||{},nodes=data.nodes||[],guests=data.guests||[],storages=data.storages||[];
+  const stats=[
+    ["Node online",(summary.online_nodes||0)+" / "+(summary.node_count||0),"var(--ok)"],
+    ["VM + LXC",String(summary.guest_count||0),"var(--accent-text)"],
+    ["CPU cluster",summary.cpu_percent==null?"—":Number(summary.cpu_percent).toFixed(1)+"%","var(--sky)"],
+    ["RAM cluster",summary.memory_percent==null?"—":Number(summary.memory_percent).toFixed(1)+"%","var(--ok)"]
+  ];
+  $("#pve-monitor-stat-grid").innerHTML=stats.map(item=>'<div class="card card-hover p-4 sm:p-5"><div class="text-[12px] font-medium" style="color:var(--text-3);">'+item[0]+'</div><div class="text-[26px] font-extrabold mt-1 tabular" style="color:'+item[2]+';">'+esc(item[1])+'</div></div>').join("");
+  const errors=(data.connections||[]).filter(item=>item.error||item.guest_error);
+  $("#pve-monitor-connection-status").innerHTML=errors.map(item=>'<div class="p-3 rounded-xl text-[12px]" style="background:var(--bad-soft);color:var(--bad);"><strong>'+esc(item.label)+'</strong>: '+esc(item.error||item.guest_error)+'</div>').join("") || '<div class="text-[12px]" style="color:var(--text-3);">Semua koneksi Proxmox berhasil dibaca.</div>';
+  $("#pve-monitor-node-list").innerHTML=nodes.map(node=>{
+    const online=node.status==="online",memory=node.memory_total?bytes(node.memory_used)+" / "+bytes(node.memory_total):"—";
+    const disk=node.disk_total?bytes(node.disk_used)+" / "+bytes(node.disk_total):"—";
+    return '<div class="p-4 border-b last:border-0" style="border-color:var(--line-soft);"><div class="flex items-center justify-between gap-3"><div class="min-w-0"><strong class="text-[14px]">'+esc(node.node)+'</strong><div class="text-[11px] mt-0.5" style="color:var(--text-3);">'+esc(node.connection_label)+' · '+esc(duration(node.uptime))+'</div></div><span class="pill '+(online?"pill-ok":"pill-bad")+'">'+(online?"Online":esc(node.status))+'</span></div><div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 mt-3 text-[11px]"><div><span style="color:var(--text-3);">CPU</span><div class="font-semibold tabular">'+(node.cpu_percent==null?"—":Number(node.cpu_percent).toFixed(1)+"%")+'</div></div><div><span style="color:var(--text-3);">RAM</span><div class="font-semibold tabular">'+(node.memory_percent==null?"—":Number(node.memory_percent).toFixed(1)+"%")+'</div><div style="color:var(--text-3);">'+esc(memory)+'</div></div><div><span style="color:var(--text-3);">Swap</span><div class="font-semibold tabular">'+(node.swap_total?bytes(node.swap_used)+" / "+bytes(node.swap_total):"—")+'</div></div><div><span style="color:var(--text-3);">Root disk</span><div class="font-semibold tabular">'+(node.disk_percent==null?"—":Number(node.disk_percent).toFixed(1)+"%")+'</div><div style="color:var(--text-3);">'+esc(disk)+'</div></div><div><span style="color:var(--text-3);">Network RX / TX</span><div class="font-semibold tabular">'+(node.history.length?bytes(node.history[node.history.length-1].net_in)+"/s / "+bytes(node.history[node.history.length-1].net_out)+"/s":"—")+'</div></div><div><span style="color:var(--text-3);">Load average</span><div class="font-semibold tabular">'+(node.load_average||[]).map(esc).join(" / ")+'</div></div></div>'+(node.status_error?'<div class="text-[11px] mt-2" style="color:var(--bad);">'+esc(node.status_error)+'</div>':"")+'</div>';
+  }).join("") || '<div class="p-5 text-[13px]" style="color:var(--text-3);">Belum ada node yang dapat dibaca. Tambahkan koneksi melalui Proxmox Manager.</div>';
+  const selector=$("#pve-monitor-node"),previous=selector.value;
+  selector.innerHTML=nodes.filter(node=>node.status==="online").map(node=>'<option value="'+esc(node.connection_id+"|"+node.node)+'">'+esc(node.connection_label+" · "+node.node)+'</option>').join("") || '<option value="">Tidak ada node online</option>';
+  if(Array.from(selector.options).some(option=>option.value===previous))selector.value=previous;
+  const selected=nodes.find(node=>node.connection_id+"|"+node.node===selector.value);
+  const history=selected?selected.history||[]:[];
+  $("#pve-monitor-node-meta").textContent=selected?(selected.cpu_cores||"—")+" CPU cores · uptime "+duration(selected.uptime)+(selected.history_error?" · "+selected.history_error:""):"Pilih node online untuk melihat grafik.";
+  const cpu=proxmoxMonitorPath(history,"cpu_percent"),memory=proxmoxMonitorPath(history,"memory_percent");
+  $("#pve-monitor-chart").innerHTML='<path class="grid-line" d="M25 16H875 M25 96H875 M25 176H875"/><path class="cpu-line" d="'+cpu+'"/><path class="memory-line" d="'+memory+'"/>'+(history.length?"":'<text x="25" y="35" fill="currentColor" opacity=".6">Data historis belum tersedia untuk node ini.</text>');
+  $("#pve-monitor-storage-count").textContent=storages.length+" storage";
+  $("#pve-monitor-storage-list").innerHTML=storages.map(storage=>{
+    const percent=storage.used_percent==null?0:Number(storage.used_percent);
+    return '<div class="p-4 border-b last:border-0" style="border-color:var(--line-soft);"><div class="flex justify-between gap-3"><div class="min-w-0"><strong class="text-[13px]">'+esc(storage.storage)+'</strong><div class="text-[11px]" style="color:var(--text-3);">'+esc(storage.connection_label)+' · '+esc(storage.node)+' · '+esc(storage.type)+(storage.shared?" · Shared":"")+'</div></div><strong class="text-[12px] tabular">'+(storage.used_percent==null?"—":percent.toFixed(1)+"%")+'</strong></div><div class="h-1.5 rounded-full mt-3 overflow-hidden" style="background:var(--surface-2);"><div class="h-full rounded-full" style="width:'+Math.max(0,Math.min(100,percent))+'%;background:var(--accent);"></div></div><div class="text-[11px] mt-1" style="color:var(--text-3);">'+bytes(storage.used)+' terpakai · '+bytes(storage.available)+' tersedia dari '+bytes(storage.total)+'</div></div>';
+  }).join("") || '<div class="p-5 text-[13px]" style="color:var(--text-3);">Tidak ada data storage.</div>';
+  $("#pve-monitor-guest-count").textContent=guests.length+" guest";
+  $("#pve-monitor-guest-list").innerHTML=guests.map(guest=>{
+    const running=guest.status==="running";
+    return '<tr><td><strong>'+esc(guest.name)+'</strong><div class="text-[10px]" style="color:var(--text-3);">'+esc(guest.connection_label)+' · '+esc(guest.node)+'</div></td><td><span class="pill '+(running?"pill-ok":"pill-muted")+'">'+esc(guest.status)+'</span></td><td>'+esc(guest.type.toUpperCase())+' · '+esc(guest.vmid)+'</td><td class="tabular">'+Number(guest.cpu_percent||0).toFixed(1)+'%</td><td class="tabular">'+(guest.memory_percent==null?"—":Number(guest.memory_percent).toFixed(1)+"%")+'<div class="text-[10px]" style="color:var(--text-3);">'+bytes(guest.memory)+' / '+bytes(guest.max_memory)+'</div></td><td class="tabular">'+(guest.disk_percent==null?"—":Number(guest.disk_percent).toFixed(1)+"%")+'</td></tr>';
+  }).join("") || '<tr><td colspan="6" class="text-center py-6" style="color:var(--text-3);">Belum ada data VM atau LXC.</td></tr>';
+}
+async function loadProxmoxMonitoring() {
+  const timeframe=$("#pve-monitor-timeframe").value||"24h";
+  const data=await api("/api/proxmox/monitoring?timeframe="+encodeURIComponent(timeframe));
+  state.proxmoxMonitoring=data;
+  renderProxmoxMonitoring(data);
+}
+
 async function loadLanNetworks(){
   const data=await api("/api/network/lan/networks"),select=$("#lan-network-select"),button=$("#lan-scan-button");
   const networks=data.networks||[],previous=select.value;
@@ -948,13 +1000,14 @@ async function navigate(page, options) {
   if (page === "terminal") window.scrollTo(0, 0);
   $$("[data-page], [data-mob], [data-sheet]").forEach(b => b.classList.toggle("active", (b.dataset.page || b.dataset.mob || b.dataset.sheet) === page));
   $$(".page-view").forEach(v => v.classList.toggle("active", v.id === "page-" + page));
-  const names = {overview:"Overview",storage:"Storage",network:"Network",proxmox:"Proxmox Manager",lan:"Perangkat LAN",monitoring:"Monitoring",files:"File manager",services:"Services",processes:"Processes",logs:"System logs",terminal:"Terminal",apps:"App Store",databases:"Databases",backups:"Backup Center",users:"Users",settings:"System"};
+  const names = {overview:"Overview",storage:"Storage",network:"Network",proxmox:"Proxmox Manager","proxmox-monitoring":"Monitoring Proxmox",lan:"Perangkat LAN",monitoring:"Monitoring",files:"File manager",services:"Services",processes:"Processes",logs:"System logs",terminal:"Terminal",apps:"App Store",databases:"Databases",backups:"Backup Center",users:"Users",settings:"System"};
   $("#breadcrumb-current").textContent = names[page] || page;
   $("#sidebar")?.classList.remove("open");
   try {
     if (page === "storage") await loadStorage();
     if (page === "network") await loadNetworkDiagnostics();
     if (page === "proxmox") await loadProxmoxData();
+    if (page === "proxmox-monitoring") await loadProxmoxMonitoring();
     if (page === "lan") await loadLanNetworks();
     if (page === "monitoring") await loadMonitoring();
     if (page === "backups") await loadSystemBackups();
@@ -1227,6 +1280,9 @@ $("#proxmox-guest-list").addEventListener("click",async event=>{
     await loadProxmoxData();
   }catch(error){toast(error.message,true);button.disabled=false;}
 });
+$("#pve-monitor-refresh").addEventListener("click", () => loadProxmoxMonitoring().catch(error => toast(error.message,true)));
+$("#pve-monitor-timeframe").addEventListener("change", () => loadProxmoxMonitoring().catch(error => toast(error.message,true)));
+$("#pve-monitor-node").addEventListener("change", () => { if(state.proxmoxMonitoring) renderProxmoxMonitoring(state.proxmoxMonitoring); });
 $("#lan-scan-form").addEventListener("submit",event=>{event.preventDefault();scanLanDevices();});
 $("#lan-network-select").addEventListener("change",()=>{$("#lan-discovery-status").textContent="Jaringan berubah";$("#lan-scan-summary").textContent="Jalankan pemindaian untuk jaringan yang dipilih.";$("#lan-device-count").textContent="0 perangkat";$("#lan-scan-results").innerHTML='<div class="p-5 text-[13px]" style="color:var(--text-3);">Belum ada hasil untuk subnet ini.</div>';});
 $("#lan-scan-results").addEventListener("click",event=>{
@@ -1336,6 +1392,7 @@ setInterval(() => {
 setInterval(() => { if (state.page === "overview" && !$("#app-view").classList.contains("hidden")) refreshAll(); }, 5000);
 setInterval(() => { if (state.page === "network" && !$("#app-view").classList.contains("hidden")) loadNetworkDiagnostics().catch(error => toast(error.message,true)); }, 5000);
 setInterval(() => { if (state.page === "proxmox" && !$("#app-view").classList.contains("hidden")) loadProxmoxData().catch(error => toast(error.message,true)); }, 30000);
+setInterval(() => { if (state.page === "proxmox-monitoring" && !$("#app-view").classList.contains("hidden")) loadProxmoxMonitoring().catch(error => toast(error.message,true)); }, 30000);
 setInterval(() => { if (state.page === "monitoring" && !$("#app-view").classList.contains("hidden")) loadMonitoring().catch(error => toast(error.message,true)); }, 30000);
 (async function init() { try { await api("/api/session"); showApp(); await loadSystem(); const route = readRoute(); await navigate(route.page, {updateUrl:false, filePath:route.filePath}); } catch(_) { showLogin(); } })();
 
