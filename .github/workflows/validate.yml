@@ -49,6 +49,9 @@ jobs:
           if (!html.includes(".desktop-navbar") || !html.includes("display: flex !important")) throw new Error("Desktop navigation visibility rule is missing");
           if (!html.includes("@media (max-width: 1023px)")) throw new Error("Responsive navigation breakpoint is missing");
           if (!html.includes("showStartupError")) throw new Error("Startup error reporting is missing");
+          for (const page of ["proxmox", "proxmox-monitoring", "lan", "monitoring"]) { if (!html.includes(`id="page-${page}"`)) throw new Error(`Existing dashboard page ${page} is missing`); }
+          if (!html.includes('data-page="proxmox-monitoring"') || !html.includes('data-sheet="proxmox-monitoring"')) throw new Error("Proxmox monitoring navigation is missing");
+          if (!js.includes('"proxmox-monitoring"')) throw new Error("Proxmox monitoring route is missing");
           const installer = fs.readFileSync("install.sh", "utf8");
           if (!installer.includes('systemctl restart "$APP_NAME"')) throw new Error("Systemd service restart is missing after install");
           NODE
