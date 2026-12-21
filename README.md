@@ -15,6 +15,8 @@ A custom, lightweight homelab control panel for Armbian devices such as the HG68
 - SMART disk health checks and persistent mounts managed through a guarded /etc/fstab entry
 - Scheduled file and MariaDB/PostgreSQL backups with retention; system archive restore rejects overwrites and unsafe paths
 - Network diagnostics for ping, DNS resolution, default routes and resolver configuration
+- Multi-server Proxmox VE manager using API tokens, with QEMU/LXC inventory, resource usage and guest power actions
+- LAN device discovery for directly connected private IPv4 subnets (up to 256 addresses), including MAC/neighbor status and Wake-on-LAN
 - Persistent 30-second monitoring history, configurable thresholds and alert history
 - NexthiraHome update checker comparing the installed build with the GitHub main branch
 - Curated App Store for selected ARM64/AMD64 container apps, with install, lifecycle controls, logs, and persistent app data
@@ -72,6 +74,23 @@ On Linux, edit /etc/default/nexthira-home. On Termux, edit ~/.config/nexthira-ho
 
 Restart the service/launcher after changing configuration.
 
+
+## Proxmox Manager
+
+Add one or more Proxmox VE servers from the dashboard using an HTTPS URL and a dedicated API token. NexthiraHome tests the connection before saving it, then reads cluster VM/LXC resources and can request start, shutdown, reboot, or force-stop actions.
+
+- Use a dedicated Proxmox user/token with only the required audit and VM power-management privileges; do not use the root account token.
+- Token secrets are stored in the NexthiraHome config directory in a file with mode 0600 (config directory mode 0700). Secrets are never returned to the browser.
+- TLS certificate verification is enabled by default. Disable it only for a self-signed certificate on a trusted network.
+- The API token must have the appropriate Proxmox ACL permissions for inventory and power actions.
+
+## LAN Device Discovery
+
+The LAN page scans only private IPv4 subnets directly attached to the NexthiraHome host, with a maximum of 256 addresses per scan. It uses ping responses and the local neighbor table to report discovered IP/MAC information. Devices with a known MAC address can receive a Wake-on-LAN packet on UDP port 9.
+
+- Requires the host's `ip` (iproute2) and `ping` commands.
+- Devices that block ping and do not appear in the neighbor table may not be discovered.
+- Wake-on-LAN requires support and configuration in the target NIC, firmware/BIOS and operating system. It works best within the same local network.
 
 ## Database management
 

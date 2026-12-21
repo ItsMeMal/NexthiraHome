@@ -796,6 +796,8 @@
             <div id="more-menu" class="hidden pop-in absolute right-0 mt-3 w-[225px] p-2 rounded-[22px] border z-50"
                  style="background: var(--surface-solid); border-color: var(--line); box-shadow: var(--shadow-md), var(--rim);">
               <button type="button" data-page="network" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-[13px] font-medium hover:bg-[var(--surface-2)] text-left transition-colors"><span class="w-7 h-7 rounded-xl flex items-center justify-center" style="background:var(--sky-soft); color:var(--sky)"><svg class="icon !w-4 !h-4"><use href="#i-wifi"/></svg></span>Jaringan</button>
+              <button type="button" data-page="proxmox" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-[13px] font-medium hover:bg-[var(--surface-2)] text-left transition-colors"><span class="w-7 h-7 rounded-xl flex items-center justify-center" style="background:var(--accent-soft); color:var(--accent-text)"><svg class="icon !w-4 !h-4"><use href="#i-box"/></svg></span>Proxmox</button>
+              <button type="button" data-page="lan" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-[13px] font-medium hover:bg-[var(--surface-2)] text-left transition-colors"><span class="w-7 h-7 rounded-xl flex items-center justify-center" style="background:var(--ok-soft); color:var(--ok)"><svg class="icon !w-4 !h-4"><use href="#i-wifi"/></svg></span>Perangkat LAN</button>
               <button type="button" data-page="monitoring" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-[13px] font-medium hover:bg-[var(--surface-2)] text-left transition-colors"><span class="w-7 h-7 rounded-xl flex items-center justify-center" style="background:var(--accent-soft); color:var(--accent-text)"><svg class="icon !w-4 !h-4"><use href="#i-chart"/></svg></span>Riwayat & Alert</button>
               <button type="button" data-page="processes" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-[13px] font-medium hover:bg-[var(--surface-2)] text-left transition-colors"><span class="w-7 h-7 rounded-xl flex items-center justify-center" style="background:var(--warn-soft); color:var(--warn)"><svg class="icon !w-4 !h-4"><use href="#i-cpu"/></svg></span>Proses</button>
               <button type="button" data-page="logs" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-[13px] font-medium hover:bg-[var(--surface-2)] text-left transition-colors"><span class="w-7 h-7 rounded-xl flex items-center justify-center" style="background:var(--surface-2); color:var(--text-2)"><svg class="icon !w-4 !h-4"><use href="#i-file"/></svg></span>Log Sistem</button>
@@ -1344,6 +1346,97 @@
         </div>
       </section>
 
+      <!-- ================= PROXMOX MANAGER ================= -->
+      <section class="page-view space-y-5" id="page-proxmox">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 class="text-[26px] font-extrabold tracking-tight">Proxmox Manager</h1>
+            <p class="text-[13.5px] mt-0.5" style="color:var(--text-2);">Lihat VM dan LXC dari beberapa node Proxmox dalam satu tempat</p>
+          </div>
+          <button type="button" id="proxmox-refresh" class="btn btn-sm"><svg class="icon !w-4 !h-4"><use href="#i-refresh"/></svg>Segarkan</button>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <form id="proxmox-connection-form" class="card p-5 lg:col-span-5 space-y-3.5">
+            <div>
+              <h2 class="font-bold text-[16px]">Hubungkan server Proxmox</h2>
+              <p class="text-[12px] mt-0.5" style="color:var(--text-3);">Gunakan API Token khusus dengan hak akses minimum.</p>
+            </div>
+            <label class="lbl">Nama server<input id="proxmox-label" class="inp" maxlength="64" placeholder="Homelab PVE" required /></label>
+            <label class="lbl">URL Proxmox<input id="proxmox-url" class="inp font-mono" type="url" placeholder="https://192.168.1.10:8006" required /></label>
+            <label class="lbl">API Token ID<input id="proxmox-token-id" class="inp font-mono" placeholder="root@pam!nexthira" required /></label>
+            <label class="lbl">API Token Secret<input id="proxmox-token-secret" class="inp font-mono" type="password" autocomplete="off" required /></label>
+            <label class="flex items-start gap-2.5 text-[12.5px] cursor-pointer" style="color:var(--text-2);">
+              <input id="proxmox-verify-tls" type="checkbox" checked class="mt-0.5 rounded" />
+              <span>Verifikasi sertifikat TLS (matikan hanya untuk sertifikat self-signed di jaringan tepercaya)</span>
+            </label>
+            <button class="btn btn-primary w-full" type="submit">Uji koneksi & simpan</button>
+            <p class="text-[11.5px]" style="color:var(--text-3);">Secret token disimpan di backend dengan permission file 0600 dan tidak dikirim kembali ke browser.</p>
+          </form>
+
+          <div class="card overflow-hidden lg:col-span-7">
+            <div class="px-5 py-4 border-b flex items-center justify-between gap-2" style="border-color:var(--line-soft);">
+              <h2 class="font-bold text-[16px]">Server terhubung</h2>
+              <span id="proxmox-connection-count" class="pill pill-muted">0 server</span>
+            </div>
+            <div id="proxmox-connection-list" class="divide-y" style="border-color:var(--line-soft);">
+              <div class="p-5 text-[13px]" style="color:var(--text-3);">Belum ada server Proxmox yang ditambahkan.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card overflow-hidden">
+          <div class="px-5 py-4 border-b flex flex-wrap items-center justify-between gap-2" style="border-color:var(--line-soft);">
+            <div>
+              <h2 class="font-bold text-[16px]">Virtual machines & containers</h2>
+              <p class="text-[12px]" style="color:var(--text-3);">Resource dan kontrol VM / LXC dari seluruh server yang terdaftar</p>
+            </div>
+            <span id="proxmox-guest-count" class="pill pill-muted">0 guest</span>
+          </div>
+          <div id="proxmox-guest-list" class="divide-y" style="border-color:var(--line-soft);">
+            <div class="p-5 text-[13px]" style="color:var(--text-3);">Tambahkan server Proxmox untuk mulai melihat VM dan LXC.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= LAN DEVICE DISCOVERY ================= -->
+      <section class="page-view space-y-5" id="page-lan">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 class="text-[26px] font-extrabold tracking-tight">Perangkat LAN</h1>
+            <p class="text-[13.5px] mt-0.5" style="color:var(--text-2);">Temukan perangkat di jaringan rumah dan nyalakan perangkat yang mendukung Wake-on-LAN</p>
+          </div>
+        </div>
+
+        <div class="card p-5 space-y-3.5">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div class="min-w-0 flex-1">
+              <h2 class="font-bold text-[16px]">Pindai jaringan lokal</h2>
+              <p class="text-[12px] mt-0.5" style="color:var(--text-3);">Pemindaian dibatasi ke subnet IPv4 privat yang terhubung langsung ke host NexthiraHome.</p>
+            </div>
+            <span id="lan-discovery-status" class="pill pill-muted">Belum dipindai</span>
+          </div>
+          <form id="lan-scan-form" class="flex flex-col sm:flex-row gap-2.5">
+            <label class="lbl flex-1">Jaringan<select id="lan-network-select" class="sel" required><option value="">Mendeteksi jaringan…</option></select></label>
+            <button id="lan-scan-button" class="btn btn-primary sm:self-end" type="submit" disabled><svg class="icon !w-4 !h-4"><use href="#i-search"/></svg>Pindai perangkat</button>
+          </form>
+        </div>
+
+        <div class="card overflow-hidden">
+          <div class="px-5 py-4 border-b flex items-center justify-between gap-2" style="border-color:var(--line-soft);">
+            <div>
+              <h2 class="font-bold text-[16px]">Hasil pemindaian</h2>
+              <p id="lan-scan-summary" class="text-[12px]" style="color:var(--text-3);">Belum ada hasil.</p>
+            </div>
+            <span id="lan-device-count" class="pill pill-muted">0 perangkat</span>
+          </div>
+          <div id="lan-scan-results" class="divide-y" style="border-color:var(--line-soft);">
+            <div class="p-5 text-[13px]" style="color:var(--text-3);">Pilih jaringan lokal lalu jalankan pemindaian.</div>
+          </div>
+        </div>
+        <p class="text-[11.5px] px-1" style="color:var(--text-3);">Wake-on-LAN memerlukan dukungan NIC / motherboard, pengaturan BIOS, dan target pada jaringan lokal yang sama. Perangkat yang memblokir ping dapat tidak terdeteksi.</p>
+      </section>
+
       <!-- ================= RIWAYAT & ALERT ================= -->
       <section class="page-view space-y-5" id="page-monitoring">
         <div class="flex flex-wrap items-end justify-between gap-3">
@@ -1696,6 +1789,8 @@
         <button type="button" data-sheet="storage" class="card card-hover !rounded-2xl p-3.5 flex flex-col items-center gap-2"><svg class="icon" style="color:var(--accent-text)"><use href="#i-harddrive"/></svg>Disk</button>
         <button type="button" data-sheet="services" class="card card-hover !rounded-2xl p-3.5 flex flex-col items-center gap-2"><svg class="icon" style="color:var(--ok)"><use href="#i-layers"/></svg>Servis</button>
         <button type="button" data-sheet="network" class="card card-hover !rounded-2xl p-3.5 flex flex-col items-center gap-2"><svg class="icon" style="color:var(--sky)"><use href="#i-wifi"/></svg>Jaringan</button>
+        <button type="button" data-sheet="proxmox" class="card card-hover !rounded-2xl p-3.5 flex flex-col items-center gap-2"><svg class="icon" style="color:var(--accent-text)"><use href="#i-box"/></svg>Proxmox</button>
+        <button type="button" data-sheet="lan" class="card card-hover !rounded-2xl p-3.5 flex flex-col items-center gap-2"><svg class="icon" style="color:var(--ok)"><use href="#i-wifi"/></svg>Perangkat LAN</button>
         <button type="button" data-sheet="monitoring" class="card card-hover !rounded-2xl p-3.5 flex flex-col items-center gap-2"><svg class="icon" style="color:var(--accent-text)"><use href="#i-chart"/></svg>Riwayat</button>
         <button type="button" data-sheet="processes" class="card card-hover !rounded-2xl p-3.5 flex flex-col items-center gap-2"><svg class="icon" style="color:var(--warn)"><use href="#i-cpu"/></svg>Proses</button>
         <button type="button" data-sheet="logs" class="card card-hover !rounded-2xl p-3.5 flex flex-col items-center gap-2"><svg class="icon" style="color:var(--text-2)"><use href="#i-file"/></svg>Log</button>
@@ -1811,6 +1906,6 @@
   </script>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js"></script>
-  <script src="/assets/app.js?v=20261222-preview-layout-2"></script>
+  <script src="/assets/app.js?v=20261222-proxmox-lan-1"></script>
 </body>
 </html>

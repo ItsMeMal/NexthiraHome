@@ -798,6 +798,12 @@ app.include_router(build_network_router(require_auth, require_post_origin, json_
 app.include_router(build_monitoring_router(require_auth, require_post_origin, json_body))
 app.include_router(build_update_router(require_auth))
 app.include_router(build_app_store_router(require_auth, require_post_origin, json_body))
+
+from .proxmox_manager import build_proxmox_router
+from .lan_discovery import build_lan_router
+
+app.include_router(build_proxmox_router(require_auth, require_post_origin, json_body))
+app.include_router(build_lan_router(require_auth, require_post_origin, json_body))
 register_backup_scheduler(app)
 register_monitor(app)
 
