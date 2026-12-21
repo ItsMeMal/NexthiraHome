@@ -41,6 +41,10 @@ jobs:
           if (/id="toggle-password"[^>]*class="[^"]*\blogin-submit\b/.test(html)) throw new Error("Password toggle must not use the submit loading class");
           if (!/type="submit"[^>]*login-submit/.test(html)) throw new Error("Login submit loading class is missing");
           if (!html.includes("/assets/app.js?v=20261222-startup-fix")) throw new Error("Startup script cache key was not bumped");
+          if (!html.includes("nexthira-auth-visibility-guard")) throw new Error("Login visibility fallback is missing");
+          if (!html.includes("showStartupError")) throw new Error("Startup error reporting is missing");
+          const installer = fs.readFileSync("install.sh", "utf8");
+          if (!installer.includes('systemctl restart "$APP_NAME"')) throw new Error("Systemd service restart is missing after install");
           NODE
       - name: Run backend unit tests
         run: python -m unittest discover -s tests -v
