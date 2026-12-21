@@ -910,7 +910,7 @@ async function scanLanDevices(){
     $("#lan-device-count").textContent=devices.length+" perangkat";
     $("#lan-scan-results").innerHTML=devices.map(device=>{
       const online=device.online===true,mac=device.mac||"MAC belum diketahui";
-      const wake=!online&&device.mac?'<button type="button" class="btn btn-sm" data-lan-wol="'+esc(device.mac)+'">Wake-on-LAN</button>':"";
+      const wake=!online&&device.mac?'<button type="button" class="btn btn-sm" data-lan-wol="'+esc(device.mac)+'" data-lan-cidr="'+esc(data.network)+'">Wake-on-LAN</button>':"";
       return '<div class="px-5 py-4 flex flex-wrap items-center justify-between gap-3"><div class="flex items-center gap-3 min-w-0"><span class="w-9 h-9 rounded-[13px] flex items-center justify-center shrink-0" style="background:'+(online?"var(--ok-soft)":"var(--surface-2)")+';color:'+(online?"var(--ok)":"var(--text-3)")+';"><svg class="icon !w-4 !h-4"><use href="#i-'+(online?"wifi":"box")+'"/></svg></span><div class="min-w-0"><div class="flex flex-wrap items-center gap-2"><strong class="font-mono text-[13px]">'+esc(device.ip)+'</strong><span class="pill '+(online?"pill-ok":"pill-muted")+'">'+(online?"Online":"Offline")+'</span></div><div class="text-[11.5px] mt-1 truncate" style="color:var(--text-3);">MAC '+esc(mac)+' · '+esc(device.interface||"")+'</div></div></div><div class="flex flex-wrap items-center gap-2"><span class="text-[11.5px] tabular" style="color:var(--text-3);">'+(device.latency_ms==null?"":Number(device.latency_ms).toFixed(1)+" ms")+'</span>'+wake+'</div></div>';
     }).join("")||'<div class="p-5 text-[13px]" style="color:var(--text-3);">Tidak ada perangkat yang merespons atau tercatat di neighbor table untuk subnet ini.</div>';
   }catch(error){
@@ -922,10 +922,9 @@ async function scanLanDevices(){
   }
 }
 
-async function wakeLanDevice(mac){
-  const cidr=$("#lan-network-select").value;
+async function wakeLanDevice(mac,cidr){
   if(!cidr||!mac)return;
-  if(!confirm("Kirim Wake-on-LAN ke perangkat "+mac+"?"))return;
+  if(!confirm("Kirim Wake-on-LAN ke perangkat "+mac+" pada subnet "+cidr+"?"))return;
   try{
     const result=await api("/api/network/lan/wake-on-lan",{method:"POST",body:{mac,cidr}});
     toast("Magic Packet terkirim ke "+result.mac+" melalui "+result.broadcast+".");
@@ -1229,9 +1228,10 @@ $("#proxmox-guest-list").addEventListener("click",async event=>{
   }catch(error){toast(error.message,true);button.disabled=false;}
 });
 $("#lan-scan-form").addEventListener("submit",event=>{event.preventDefault();scanLanDevices();});
+$("#lan-network-select").addEventListener("change",()=>{$("#lan-discovery-status").textContent="Jaringan berubah";$("#lan-scan-summary").textContent="Jalankan pemindaian untuk jaringan yang dipilih.";$("#lan-device-count").textContent="0 perangkat";$("#lan-scan-results").innerHTML='<div class="p-5 text-[13px]" style="color:var(--text-3);">Belum ada hasil untuk subnet ini.</div>';});
 $("#lan-scan-results").addEventListener("click",event=>{
   const button=event.target.closest("[data-lan-wol]");
-  if(button)wakeLanDevice(button.dataset.lanWol);
+  if(button)wakeLanDevice(button.dataset.lanWol,button.dataset.lanCidr);
 });
 
 $("#network-refresh").addEventListener("click", () => loadNetworkDiagnostics().catch(error => toast(error.message,true)));
@@ -1335,6 +1335,7 @@ setInterval(() => {
 }, 1000);
 setInterval(() => { if (state.page === "overview" && !$("#app-view").classList.contains("hidden")) refreshAll(); }, 5000);
 setInterval(() => { if (state.page === "network" && !$("#app-view").classList.contains("hidden")) loadNetworkDiagnostics().catch(error => toast(error.message,true)); }, 5000);
+setInterval(() => { if (state.page === "proxmox" && !$("#app-view").classList.contains("hidden")) loadProxmoxData().catch(error => toast(error.message,true)); }, 30000);
 setInterval(() => { if (state.page === "monitoring" && !$("#app-view").classList.contains("hidden")) loadMonitoring().catch(error => toast(error.message,true)); }, 30000);
 (async function init() { try { await api("/api/session"); showApp(); await loadSystem(); const route = readRoute(); await navigate(route.page, {updateUrl:false, filePath:route.filePath}); } catch(_) { showLogin(); } })();
 
