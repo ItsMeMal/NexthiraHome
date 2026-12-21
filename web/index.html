@@ -652,6 +652,14 @@
     .button:disabled { opacity:.42; cursor:not-allowed; }
 
   
+
+  <style id="nexthira-auth-visibility-guard">
+    /* Fail-safe: keep one usable screen visible even if the app bundle fails. */
+    body:not(.nexthira-session-active) #login-view { display: flex !important; }
+    body:not(.nexthira-session-active) #app-view { display: none !important; }
+    body.nexthira-session-active #login-view { display: none !important; }
+    body.nexthira-session-active #app-view { display: flex !important; }
+  </style>
 </head>
 <body class="antialiased">
 
@@ -709,7 +717,7 @@
   <!-- ============================================================
        HALAMAN LOGIN: HANGAT, RAPI, KACA MELAYANG
        ============================================================ -->
-  <section id="login-view" class="min-h-[100dvh] flex items-center justify-center p-5">
+  <section id="login-view" class="login-view min-h-[100dvh] flex items-center justify-center p-5">
     <div class="w-full max-w-[400px] space-y-4">
       <form id="login-form" class="card p-8 space-y-5" style="box-shadow: var(--shadow-md), var(--rim);">
         <div class="flex flex-col items-center text-center gap-3.5">
@@ -1784,6 +1792,25 @@
   <div id="toast-region" class="fixed bottom-[92px] lg:bottom-6 right-4 z-[90] flex flex-col gap-2 w-[310px] max-w-[calc(100vw-32px)] pointer-events-none" aria-live="polite"></div>
 
   <!-- Runtime behavior uses the current repository API client. -->
+
+  <script>
+    (function () {
+      function showStartupError(message) {
+        document.body.classList.remove("nexthira-session-active");
+        var login = document.getElementById("login-view");
+        if (login) login.classList.remove("hidden");
+        var target = document.getElementById("login-error");
+        if (target) target.textContent = "Dashboard gagal dimuat: " + String(message || "JavaScript error").slice(0, 240);
+      }
+      window.addEventListener("error", function (event) {
+        if (event && (event.filename || event.message)) showStartupError(event.message || "Script gagal dimuat");
+      });
+      window.addEventListener("unhandledrejection", function (event) {
+        var reason = event && event.reason;
+        showStartupError(reason && reason.message ? reason.message : reason || "Promise rejected");
+      });
+    })();
+  </script>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js"></script>
   <script src="/assets/app.js?v=20261222-startup-fix"></script>
