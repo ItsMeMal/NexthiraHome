@@ -73,7 +73,7 @@ window.applyAccent = function(accent) {
   const allowed = ["blue","emerald","teal","amber","coral"];
   const value = allowed.includes(accent) ? accent : "blue";
   document.documentElement.setAttribute("data-accent", value);
-  $("#accent-grid [data-acc]").forEach(button => button.classList.toggle("btn-primary", button.dataset.acc === value));
+  $$("#accent-grid [data-acc]").forEach(button => button.classList.toggle("btn-primary", button.dataset.acc === value));
   saveUIPrefs({accent:value});
 };
 
@@ -143,9 +143,9 @@ function initShell() {
     const anchor = document.createElement("a"); anchor.href = url;
     anchor.download = "nexthira-system.log"; anchor.click(); URL.revokeObjectURL(url);
   });
-  $("#ov-chart-mode [data-cmode]").forEach(button => button.addEventListener("click", () => {
+  $$("#ov-chart-mode [data-cmode]").forEach(button => button.addEventListener("click", () => {
     state.chartMode = button.dataset.cmode || "all";
-    $("#ov-chart-mode [data-cmode]").forEach(item => {
+    $$("#ov-chart-mode [data-cmode]").forEach(item => {
       const active = item === button;
       item.style.background = active ? "var(--accent-soft)" : "transparent";
       item.style.color = active ? "var(--accent-text)" : "var(--text-2)";
