@@ -40,7 +40,7 @@ jobs:
           if (/id="login-view" class="[^"]*\bhidden\b/.test(html)) throw new Error("Login fallback must be visible before JavaScript starts");
           if (/id="toggle-password"[^>]*class="[^"]*\blogin-submit\b/.test(html)) throw new Error("Password toggle must not use the submit loading class");
           if (!/type="submit"[^>]*login-submit/.test(html)) throw new Error("Login submit loading class is missing");
-          if (!html.includes("/assets/app.js?v=20261222-preview-layout-2")) throw new Error("Startup script cache key was not bumped");
+          if (!html.includes("/assets/app.js?v=20261222-proxmox-lan-1")) throw new Error("Startup script cache key was not bumped");
           if (!html.includes("nexthira-auth-visibility-guard")) throw new Error("Login visibility fallback is missing");
           if (html.includes("/assets/app.css")) throw new Error("Legacy shell stylesheet must not be loaded");
           if (!html.includes("/assets/feature-components.css?v=20261222-preview-layout-2")) throw new Error("Feature component stylesheet is missing");
