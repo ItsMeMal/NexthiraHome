@@ -218,6 +218,10 @@ def save_estimate_config(enabled: Any, idle_watts: Any, peak_watts: Any) -> dict
             """,
             (int(enabled), idle, peak, time.time()),
         )
+        db.execute(
+            "UPDATE power_state SET last_watts=NULL,last_ts=NULL WHERE source_id=?",
+            ("estimate:cpu-load-profile",),
+        )
         db.commit()
     finally:
         db.close()
@@ -364,6 +368,10 @@ def record_power_sample(now: float | None = None) -> int:
         return record_estimated_power_sample(timestamp)
 
     db = connect()
+    db.execute(
+        "UPDATE power_state SET last_watts=NULL,last_ts=NULL WHERE source_id=?",
+        ("estimate:cpu-load-profile",),
+    )
     try:
         for source in sources:
             state = db.execute(
