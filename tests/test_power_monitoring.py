@@ -173,7 +173,7 @@ class PowerMonitoringTests(unittest.TestCase):
 
             self.assertEqual(status["mode"], "estimated")
             self.assertEqual(status["estimate_profile"]["source"], "automatic")
-            self.assertEqual(status["estimate_profile"]["hardware_match"], "HG680P")
+            self.assertEqual(status["estimate_profile"]["hardware_match"], "FiberHome HG680P")
             reading = status["readings"][0]
             self.assertAlmostEqual(reading["watts"], 3.75, places=2)
             self.assertAlmostEqual(reading["energy_kwh"], 0.000031, places=6)
