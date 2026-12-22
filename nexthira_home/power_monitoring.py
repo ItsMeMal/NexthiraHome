@@ -368,11 +368,11 @@ def record_power_sample(now: float | None = None) -> int:
         return record_estimated_power_sample(timestamp)
 
     db = connect()
-    db.execute(
-        "UPDATE power_state SET last_watts=NULL,last_ts=NULL WHERE source_id=?",
-        ("estimate:cpu-load-profile",),
-    )
     try:
+        db.execute(
+            "UPDATE power_state SET last_watts=NULL,last_ts=NULL WHERE source_id=?",
+            ("estimate:cpu-load-profile",),
+        )
         for source in sources:
             state = db.execute(
                 "SELECT * FROM power_state WHERE source_id=?", (source["id"],)
