@@ -78,7 +78,8 @@ class PowerMonitoringTests(unittest.TestCase):
             self.assertAlmostEqual(reading["energy_kwh"], 0.000125, places=6)
 
     def test_missing_sensors_are_reported_without_estimated_values(self):
-        with patch.object(power_monitoring, "discover_power_sources", return_value=[]):
+        with patch.object(power_monitoring, "discover_power_sources", return_value=[]), \
+             patch.object(power_monitoring, "detect_auto_power_profile", return_value=None):
             status = power_monitoring.read_power_status()
         self.assertFalse(status["available"])
         self.assertEqual(status["readings"], [])
@@ -99,12 +100,51 @@ class PowerMonitoringTests(unittest.TestCase):
             self.assertEqual(status["readings"][0]["energy_kwh"], 0.0)
 
 
+    def test_auto_profile_detects_hg680p_from_device_tree_model(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "model").write_bytes(b"FiberHome HG680P\\x00")
+            with patch.object(power_monitoring, "DEVICE_TREE_ROOT", root), \
+                 patch.object(power_monitoring, "CPUINFO_FILE", root / "missing-cpuinfo"):
+                profile = power_monitoring.detect_auto_power_profile()
+
+        self.assertIsNotNone(profile)
+        self.assertEqual(profile["id"], "amlogic-s905x-reference")
+        self.assertEqual(profile["source"], "automatic")
+        self.assertEqual(profile["idle_watts"], 2.5)
+        self.assertEqual(profile["peak_watts"], 5.0)
+
+    def test_hg680p_uses_automatic_estimate_without_manual_watt_input(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "model").write_bytes(b"FiberHome HG680P\\x00")
+            db_path = root / "power.sqlite3"
+            now = time.time()
+            with patch.object(power_monitoring, "DB_FILE", db_path), \
+                 patch.object(power_monitoring, "DEVICE_TREE_ROOT", root), \
+                 patch.object(power_monitoring, "CPUINFO_FILE", root / "missing-cpuinfo"), \
+                 patch.object(power_monitoring, "discover_power_sources", return_value=[]), \
+                 patch.object(power_monitoring.psutil, "cpu_percent", return_value=50.0):
+                power_monitoring.record_power_sample(now)
+                power_monitoring.record_power_sample(now + 30)
+                status = power_monitoring.read_power_status(now + 30)
+
+            self.assertEqual(status["mode"], "estimated")
+            self.assertEqual(status["estimate_profile"]["source"], "automatic")
+            self.assertEqual(status["estimate_profile"]["hardware_match"], "HG680P")
+            reading = status["readings"][0]
+            self.assertAlmostEqual(reading["watts"], 3.75, places=2)
+            self.assertAlmostEqual(reading["energy_kwh"], 0.00003125, places=8)
+            self.assertIn("2–3 W", status["message"])
+            self.assertIn("Profil otomatis", reading["provider"])
+
     def test_cpu_load_estimate_calculates_watts_and_accumulates_energy(self):
         with tempfile.TemporaryDirectory() as temporary:
             db_path = Path(temporary) / "power.sqlite3"
             now = time.time()
             with patch.object(power_monitoring, "DB_FILE", db_path), \
                  patch.object(power_monitoring, "discover_power_sources", return_value=[]), \
+                 patch.object(power_monitoring, "detect_auto_power_profile", return_value=None), \
                  patch.object(power_monitoring.psutil, "cpu_percent", return_value=50.0):
                 config = power_monitoring.save_estimate_config(True, 2.0, 10.0)
                 self.assertTrue(config["enabled"])
@@ -124,7 +164,8 @@ class PowerMonitoringTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             db_path = Path(temporary) / "power.sqlite3"
             with patch.object(power_monitoring, "DB_FILE", db_path), \
-                 patch.object(power_monitoring, "discover_power_sources", return_value=[]):
+                 patch.object(power_monitoring, "discover_power_sources", return_value=[]), \
+                 patch.object(power_monitoring, "detect_auto_power_profile", return_value=None):
                 status = power_monitoring.read_power_status()
             self.assertFalse(status["available"])
             self.assertFalse(status["estimate_config"]["enabled"])
@@ -167,6 +208,7 @@ class PowerMonitoringTests(unittest.TestCase):
             sources = []
             with patch.object(power_monitoring, "DB_FILE", db_path), \
                  patch.object(power_monitoring, "discover_power_sources", side_effect=lambda: sources), \
+                 patch.object(power_monitoring, "detect_auto_power_profile", return_value=None), \
                  patch.object(power_monitoring.psutil, "cpu_percent", return_value=50.0):
                 power_monitoring.save_estimate_config(True, 2.0, 10.0)
                 power_monitoring.record_power_sample(now)
