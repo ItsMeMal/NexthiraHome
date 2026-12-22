@@ -1215,11 +1215,49 @@
             </div>
           </form>
         </div>
+        <section class="card p-5 sm:p-6 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div><h2 class="font-bold text-[16px]">Nexthira AI Gateway</h2><p class="text-[12px] mt-1" style="color:var(--text-3);">Satu endpoint OpenAI-compatible untuk provider dan aplikasi lain.</p></div>
+            <span class="pill pill-muted">OpenAI API</span>
+          </div>
+          <div class="rounded-xl p-3 flex flex-wrap items-center justify-between gap-2" style="background:var(--surface-2);">
+            <div class="min-w-0"><p class="text-[10px] font-bold uppercase tracking-wider" style="color:var(--text-3);">Gateway endpoint</p><code id="ai-gateway-endpoint" class="text-[12px] break-all">/v1</code></div>
+            <button type="button" id="ai-gateway-copy-endpoint" class="btn btn-sm">Salin endpoint</button>
+          </div>
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2"><h3 class="font-bold text-[13px]">Provider terdaftar</h3><span id="ai-provider-count" class="pill pill-muted">0 provider</span></div>
+            <div id="ai-provider-list" class="space-y-2"><p class="text-[12px]" style="color:var(--text-3);">Belum ada provider tambahan.</p></div>
+          </div>
+          <form id="ai-provider-add-form" class="space-y-3 border-t pt-4" style="border-color:var(--line-soft);">
+            <h3 class="font-bold text-[13px]">Tambah provider</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label class="lbl">ID provider<input id="ai-provider-id" class="inp font-mono" placeholder="deepseek" maxlength="40" required /></label>
+              <label class="lbl">Nama provider<input id="ai-provider-name" class="inp" placeholder="DeepSeek" maxlength="64" required /></label>
+              <label class="lbl">Base URL<input id="ai-provider-url" class="inp font-mono" type="url" placeholder="https://api.example.com/v1" required /></label>
+              <label class="lbl">Model<input id="ai-provider-model" class="inp font-mono" placeholder="deepseek-chat" maxlength="128" required /></label>
+            </div>
+            <label class="lbl">API key <span style="color:var(--text-3);font-weight:400;">(opsional untuk provider lokal)</span><input id="ai-provider-key" class="inp font-mono" type="password" autocomplete="new-password" placeholder="API key provider" /></label>
+            <div class="flex justify-end"><button type="submit" class="btn btn-primary btn-sm">Tambah provider</button></div>
+          </form>
+          <div class="space-y-3 border-t pt-4" style="border-color:var(--line-soft);">
+            <div><h3 class="font-bold text-[13px]">API keys untuk client</h3><p class="text-[11px] mt-1" style="color:var(--text-3);">Key hanya ditampilkan sekali saat dibuat. Simpan di aplikasi client, jangan taruh di browser publik.</p></div>
+            <form id="ai-gateway-key-form" class="flex flex-col sm:flex-row gap-2">
+              <input id="ai-gateway-key-name" class="inp flex-1" maxlength="64" placeholder="Nama client, misalnya Nolthira Agent" required />
+              <button type="submit" class="btn btn-primary btn-sm">Buat API key</button>
+            </form>
+            <div id="ai-gateway-key-result" class="hidden rounded-xl border p-3 space-y-2" style="border-color:var(--line-soft);">
+              <p class="text-[11px] font-semibold" style="color:var(--ok);">API key baru — salin sekarang</p>
+              <code id="ai-gateway-key-once" class="block text-[11px] break-all"></code>
+              <button type="button" id="ai-gateway-copy-key" class="btn btn-sm">Salin API key</button>
+            </div>
+            <div id="ai-gateway-key-list" class="space-y-2"><p class="text-[12px]" style="color:var(--text-3);">Belum ada API key.</p></div>
+          </div>
+        </section>
         <div class="card overflow-hidden">
           <div class="flex items-center justify-between gap-3 px-5 py-4 border-b" style="border-color:var(--line-soft);"><div><h2 class="font-bold text-[15px]">Percakapan</h2><p class="text-[11px] mt-0.5" style="color:var(--text-3);">Riwayat hanya disimpan di browser selama halaman terbuka.</p></div><button type="button" id="ai-chat-reset" class="btn btn-sm">Bersihkan</button></div>
           <div id="ai-chat-messages" class="ai-chat-messages" aria-live="polite"><div class="ai-chat-empty"><strong>Asisten homelab siap membantu.</strong><span>Atur provider terlebih dahulu, lalu mulai bertanya.</span></div></div>
           <form id="ai-chat-form" class="ai-chat-form"><textarea id="ai-chat-input" class="inp ai-chat-input" rows="2" maxlength="12000" placeholder="Tanyakan sesuatu tentang homelab kamu..." required></textarea><button type="submit" id="ai-chat-send" class="btn btn-primary">Kirim</button></form>
-          <p class="px-5 pb-4 text-[11px] leading-relaxed" style="color:var(--text-3);">Pesan dikirim ke provider yang kamu atur. Jangan kirim password, token, private key, atau data sensitif. AI tidak dapat menjalankan perintah di server.</p>
+          <p class="px-5 pb-4 text-[11px] leading-relaxed" style="color:var(--text-3);">Pesan dikirim ke provider yang kamu atur. AI dapat menyiapkan instalasi dari katalog App Store; server baru menjalankan instalasi setelah kamu menyetujui proposal.</p>
         </div>
       </section>
 
