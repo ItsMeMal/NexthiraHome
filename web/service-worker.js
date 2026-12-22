@@ -3,8 +3,8 @@ const SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
   "/assets/app-icon.svg",
-  "/assets/feature-components.css?v=20261222-file-editor-ai-1",
-  "/assets/app.js?v=20261222-file-editor-ai-1"
+  "/assets/feature-components.css?v=20261222-gateway-agent-pwa-1",
+  "/assets/app.js?v=20261222-gateway-agent-pwa-1"
 ];
 
 self.addEventListener("install", event => {
