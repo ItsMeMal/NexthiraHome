@@ -103,7 +103,7 @@ class PowerMonitoringTests(unittest.TestCase):
     def test_auto_profile_detects_hg680p_from_device_tree_model(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root / "model").write_bytes(b"FiberHome HG680P\\x00")
+            (root / "model").write_bytes(b"FiberHome HG680P\x00")
             with patch.object(power_monitoring, "DEVICE_TREE_ROOT", root), \
                  patch.object(power_monitoring, "CPUINFO_FILE", root / "missing-cpuinfo"):
                 profile = power_monitoring.detect_auto_power_profile()
@@ -117,7 +117,7 @@ class PowerMonitoringTests(unittest.TestCase):
     def test_hg680p_uses_automatic_estimate_without_manual_watt_input(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root / "model").write_bytes(b"FiberHome HG680P\\x00")
+            (root / "model").write_bytes(b"FiberHome HG680P\x00")
             db_path = root / "power.sqlite3"
             now = time.time()
             with patch.object(power_monitoring, "DB_FILE", db_path), \
