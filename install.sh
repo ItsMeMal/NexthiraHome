@@ -32,6 +32,9 @@ install_application() {
   "$APP_DIR/.venv/bin/python" -m pip install --upgrade pip
   "$APP_DIR/.venv/bin/python" -m pip install --no-cache-dir -r "$APP_DIR/requirements.txt"
 }
+INITIAL_ADMIN_PASSWORD=""
+INITIAL_ADMIN_PASSWORD_CREATED=0
+
 create_credentials() {
   if [[ ! -s "$CONFIG_DIR/password.hash" ]]; then
     ADMIN_PASSWORD="$("$APP_DIR/.venv/bin/python" -c 'import secrets; print(secrets.token_urlsafe(24))')"
@@ -44,7 +47,9 @@ PY
 )"
     printf '%s$%s\n' "$SALT" "$HASH" > "$CONFIG_DIR/password.hash"
     chmod 0600 "$CONFIG_DIR/password.hash"
-    echo "NEXTHIRA HOME ADMIN PASSWORD (save this now): $ADMIN_PASSWORD"
+    INITIAL_ADMIN_PASSWORD="$ADMIN_PASSWORD"
+    INITIAL_ADMIN_PASSWORD_CREATED=1
+    unset ADMIN_PASSWORD SALT HASH
   else
     echo "Existing dashboard password retained."
   fi
@@ -53,6 +58,50 @@ PY
     chmod 0600 "$CONFIG_DIR/session.secret"
   fi
 }
+
+show_install_summary() {
+  local install_mode="$1"
+  local dashboard_url="$2"
+  local service_hint="$3"
+
+  printf '\n'
+  printf '+==========================================================+\n'
+  printf '|              NEXTHIRAHOME - INSTALL SELESAI              |\n'
+  printf '+==========================================================+\n'
+  printf '  Mode       : %s\n' "$install_mode"
+  printf '  Dashboard  : %s\n' "$dashboard_url"
+  printf '  Service    : %s\n' "$service_hint"
+  printf '\n'
+
+  if [[ "$INITIAL_ADMIN_PASSWORD_CREATED" -eq 1 ]]; then
+    printf '  [!!!] PASSWORD LOGIN BARU - SALIN SEKARANG [!!!]\n'
+    printf '  >>> %s <<<\n' "$INITIAL_ADMIN_PASSWORD"
+    printf '\n'
+    printf '  Simpan password ini sekarang. Password hanya ditampilkan\n'
+    printf '  pada instalasi pertama dan tidak disimpan sebagai teks biasa.\n'
+    unset INITIAL_ADMIN_PASSWORD
+    INITIAL_ADMIN_PASSWORD_CREATED=0
+  else
+    printf '  Password admin lama tetap dipakai; tidak dibuat ulang.\n'
+  fi
+
+  printf '+==========================================================+\n'
+  printf '\n'
+}
+
+installer_exit_notice() {
+  local exit_code=$?
+  trap - EXIT
+  if [[ "$exit_code" -ne 0 && "$INITIAL_ADMIN_PASSWORD_CREATED" -eq 1 ]]; then
+    printf '\nINSTALLER BERHENTI SEBELUM SELESAI - PASSWORD LOGIN YANG SUDAH DIBUAT:\n'
+    printf '  >>> %s <<<\n' "$INITIAL_ADMIN_PASSWORD"
+    printf 'Simpan password ini sebelum memperbaiki error instalasi.\n'
+    unset INITIAL_ADMIN_PASSWORD
+    INITIAL_ADMIN_PASSWORD_CREATED=0
+  fi
+  return "$exit_code"
+}
+trap installer_exit_notice EXIT
 write_termux_environment() {
   cat > "$CONFIG_DIR/environment.sh" <<EOF
 export NEXTHIRA_CONFIG_DIR="$CONFIG_DIR"
@@ -148,6 +197,7 @@ if is_termux; then
   echo "Logs:    $PREFIX/bin/nexthira-home logs"
   echo "Open:    http://127.0.0.1:8787"
   echo "Termux uses Mobile mode; host administration features are marked unsupported."
+  show_install_summary "Android / Termux" "http://127.0.0.1:8787" "nexthira-home launcher"
   exit 0
 fi
 
@@ -279,8 +329,6 @@ fi
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 if [[ -z "$OS_ID" ]]; then OS_ID="Linux"; fi
 if [[ -z "$IP" ]]; then IP="127.0.0.1"; fi
-echo
-echo "NexthiraHome installed for $OS_ID (package manager: $PACKAGE_MANAGER)."
-echo "Open: http://$IP:8787"
 echo "OS-dependent features are shown in System > Host details."
 echo "Do not expose port 8787 directly to the public internet."
+show_install_summary "$OS_ID ($PACKAGE_MANAGER)" "http://$IP:8787" "$APP_NAME"
