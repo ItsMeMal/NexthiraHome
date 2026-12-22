@@ -90,7 +90,7 @@ Feature code should consult the capability map before invoking OS-specific comma
 
 ### Power monitoring modes
 
-Power monitoring prefers readable hardware sources from Linux powercap and hwmon. If no actual sensor is available, NexthiraHome checks the device-tree model and CPU information for a built-in reference profile. Recognized hardware can receive an estimate without asking the user to enter Watt values.
+Power monitoring prefers readable hardware sources from Linux powercap and hwmon. If no actual sensor is available, NexthiraHome checks both Linux device-tree locations, the SoC sysfs identity, CPU information, common Armbian boot configuration files, and the kernel command line for a built-in reference profile. HG680P can be identified from its model name, the Amlogic P212/GXL compatible strings, or the selected meson-gxl-s905x-p212 DTB filename. Recognized hardware can receive an estimate without asking the user to enter Watt values.
 
 The initial built-in profile covers FiberHome HG680P / Amlogic S905X devices. It uses a reference range of roughly 2.5 W at idle and 5 W as a light-load reference, then interpolates against CPU utilization. This is a low-confidence device-class estimate, not a guaranteed maximum or a physical measurement. Published references include a community HG680P setup reporting roughly 2–3 W idle and below 5 W under light DNS service load, plus two separate S905X TV-box power-meter reviews with idle measurements around 2.2–2.4 W:
 

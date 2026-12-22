@@ -114,6 +114,48 @@ class PowerMonitoringTests(unittest.TestCase):
         self.assertEqual(profile["idle_watts"], 2.5)
         self.assertEqual(profile["peak_watts"], 5.0)
 
+    def test_auto_profile_detects_hg680p_from_p212_compatible_strings(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "compatible").write_bytes(b"amlogic,p212\\x00amlogic,meson-gxl\\x00")
+            missing = root / "missing"
+            with patch.multiple(
+                power_monitoring,
+                DEVICE_TREE_ROOT=root,
+                DEVICE_TREE_FALLBACK_ROOT=missing,
+                SOC0_ROOT=missing,
+                ARMBIAN_BOOT_DIR=missing,
+                PROC_CMDLINE_FILE=missing / "cmdline",
+                CPUINFO_FILE=missing / "cpuinfo",
+            ):
+                profile = power_monitoring.detect_auto_power_profile()
+
+        self.assertIsNotNone(profile)
+        self.assertEqual(profile["source"], "automatic")
+        self.assertEqual(profile["hardware_match"], "Amlogic GXL / P212 (S905X board profile)")
+
+    def test_auto_profile_detects_hg680p_from_armbian_selected_dtb(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "armbianEnv.txt").write_text(
+                "dtb_name=/dtb/meson-gxl-s905x-p212.dtb\\n", encoding="utf-8"
+            )
+            missing = root / "missing"
+            with patch.multiple(
+                power_monitoring,
+                DEVICE_TREE_ROOT=missing,
+                DEVICE_TREE_FALLBACK_ROOT=missing / "dt",
+                SOC0_ROOT=missing / "soc0",
+                ARMBIAN_BOOT_DIR=root,
+                PROC_CMDLINE_FILE=missing / "cmdline",
+                CPUINFO_FILE=missing / "cpuinfo",
+            ):
+                profile = power_monitoring.detect_auto_power_profile()
+
+        self.assertIsNotNone(profile)
+        self.assertEqual(profile["source"], "automatic")
+        self.assertEqual(profile["hardware_match"], "Amlogic S905X / P212")
+
     def test_hg680p_uses_automatic_estimate_without_manual_watt_input(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

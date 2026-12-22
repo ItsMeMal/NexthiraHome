@@ -5,6 +5,7 @@ import os
 import sqlite3
 import time
 import math
+import re
 
 import psutil
 from datetime import datetime
@@ -15,6 +16,10 @@ POWER_CAP_ROOT = Path(os.environ.get("NEXTHIRA_POWERCAP_ROOT", "/sys/class/power
 HWMON_ROOT = Path(os.environ.get("NEXTHIRA_HWMON_ROOT", "/sys/class/hwmon"))
 DEVICE_TREE_ROOT = Path(os.environ.get("NEXTHIRA_DEVICE_TREE_ROOT", "/proc/device-tree"))
 CPUINFO_FILE = Path(os.environ.get("NEXTHIRA_CPUINFO_FILE", "/proc/cpuinfo"))
+DEVICE_TREE_FALLBACK_ROOT = Path(os.environ.get("NEXTHIRA_DEVICE_TREE_FALLBACK_ROOT", "/sys/firmware/devicetree/base"))
+SOC0_ROOT = Path(os.environ.get("NEXTHIRA_SOC0_ROOT", "/sys/devices/soc0"))
+ARMBIAN_BOOT_DIR = Path(os.environ.get("NEXTHIRA_ARMBIAN_BOOT_DIR", "/boot"))
+PROC_CMDLINE_FILE = Path(os.environ.get("NEXTHIRA_PROC_CMDLINE_FILE", "/proc/cmdline"))
 
 # Reference profile for the FiberHome HG680P / Amlogic S905X class.
 # It is a lightweight-use estimate, not a guaranteed maximum or an electrical measurement.
@@ -61,23 +66,56 @@ def _read_number(path: Path) -> float | None:
 
 
 def detect_auto_power_profile() -> dict[str, Any] | None:
-    """Return a conservative built-in reference profile for explicitly identified hardware."""
-    identity_parts = [
-        _read_text(DEVICE_TREE_ROOT / "model") or "",
-        _read_text(DEVICE_TREE_ROOT / "compatible") or "",
-        _read_text(CPUINFO_FILE) or "",
-    ]
-    identity = " ".join(identity_parts).replace("\x00", " ").lower()
+    """Identify HG680P / S905X from Linux device tree and common Armbian board metadata."""
+    identity_paths: list[Path] = []
+    for root in dict.fromkeys((DEVICE_TREE_ROOT, DEVICE_TREE_FALLBACK_ROOT)):
+        identity_paths.extend((root / "model", root / "compatible"))
 
-    if any(token in identity for token in ("hg680p", "s905x", "gxl_p212")):
-        profile = dict(AUTO_POWER_PROFILES["amlogic-s905x-reference"])
-        profile.update({
-            "id": "amlogic-s905x-reference",
-            "source": "automatic",
-            "hardware_match": "HG680P" if "hg680p" in identity else "Amlogic S905X / GXL-P212",
-        })
-        return profile
-    return None
+    identity_paths.extend(
+        SOC0_ROOT / name for name in ("machine", "family", "soc_id", "revision")
+    )
+    identity_paths.extend((
+        CPUINFO_FILE,
+        ARMBIAN_BOOT_DIR / "armbianEnv.txt",
+        ARMBIAN_BOOT_DIR / "uEnv.txt",
+        ARMBIAN_BOOT_DIR / "boot.ini",
+        ARMBIAN_BOOT_DIR / "extlinux" / "extlinux.conf",
+        PROC_CMDLINE_FILE,
+    ))
+
+    identity_parts = [_read_text(path) or "" for path in identity_paths]
+    identity = " ".join(identity_parts).replace("\\x00", " ").lower()
+    normalized = re.sub(r"[^a-z0-9]+", " ", identity)
+    tokens = set(normalized.split())
+
+    has_hg680p = "hg680p" in normalized.replace(" ", "")
+    has_s905x = "s905x" in tokens
+    has_p212 = "p212" in tokens
+    has_gxl = "gxl" in tokens
+    has_amlogic = "amlogic" in tokens or "meson" in tokens
+    conflicting_soc = any(name in tokens for name in ("s905d", "s905w", "s912"))
+
+    # Armbian's HG680P board uses the meson-gxl-s905x-p212 DTB. Some kernels
+    # expose only compatible strings, while others expose the model or selected DTB.
+    is_s905x_p212 = has_p212 and has_gxl and has_amlogic and not conflicting_soc
+    if not (has_hg680p or has_s905x or is_s905x_p212):
+        return None
+
+    profile = dict(AUTO_POWER_PROFILES["amlogic-s905x-reference"])
+    if has_hg680p:
+        hardware_match = "FiberHome HG680P"
+    elif has_s905x and has_p212:
+        hardware_match = "Amlogic S905X / P212"
+    elif has_s905x:
+        hardware_match = "Amlogic S905X"
+    else:
+        hardware_match = "Amlogic GXL / P212 (S905X board profile)"
+    profile.update({
+        "id": "amlogic-s905x-reference",
+        "source": "automatic",
+        "hardware_match": hardware_match,
+    })
+    return profile
 
 
 def discover_power_sources() -> list[dict[str, Any]]:
