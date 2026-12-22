@@ -1618,29 +1618,36 @@
             <div class="rounded-2xl p-4 text-[13px]" style="background:var(--surface-2);color:var(--text-3);">Mendeteksi sumber pembacaan daya…</div>
           </div>
           <p id="power-monitor-note" class="text-[11.5px]" style="color:var(--text-3);">Cakupan pengukuran mengikuti sensor dan driver. Sensor yang berbeda tidak dijumlahkan untuk menghindari hitung ganda.</p>
+          <div id="power-estimate-auto-card" class="hidden rounded-2xl border p-4 space-y-1.5" style="border-color:var(--line-soft);background:var(--surface-2);">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <strong id="power-estimate-auto-name" class="text-[12.5px]">Profil perangkat otomatis</strong>
+              <span id="power-estimate-confidence" class="pill pill-muted !py-0.5 !px-2 !text-[10px]">Referensi</span>
+            </div>
+            <p id="power-estimate-auto-summary" class="text-[11.5px] leading-relaxed" style="color:var(--text-3);"></p>
+          </div>
           <form id="power-estimate-form" class="rounded-2xl border p-4 space-y-3.5" style="border-color:var(--line-soft);background:var(--surface-2);">
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="min-w-0">
-                <h3 class="font-semibold text-[13px]">Mode estimasi software</h3>
-                <p class="text-[11.5px] mt-0.5" style="color:var(--text-3);">Dipakai sebagai fallback hanya ketika sensor daya aktual tidak ditemukan.</p>
+                <h3 class="font-semibold text-[13px]">Kalibrasi manual (opsional)</h3>
+                <p class="text-[11.5px] mt-0.5" style="color:var(--text-3);">Profil perangkat yang dikenal akan dipilih otomatis. Isi manual hanya untuk mengganti preset atau perangkat yang belum dikenali.</p>
               </div>
               <label class="flex items-center gap-2 text-[12px] font-medium cursor-pointer shrink-0">
                 <input id="power-estimate-enabled" type="checkbox" />
-                Aktifkan estimasi
+                Gunakan profil manual
               </label>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label class="lbl">Daya idle perangkat (W)
-                <input id="power-estimate-idle" class="inp tabular" type="number" min="0" max="5000" step="0.1" inputmode="decimal" placeholder="Contoh: 2.5" />
+              <label class="lbl">Daya idle manual (W)
+                <input id="power-estimate-idle" class="inp tabular" type="number" min="0" max="5000" step="0.1" inputmode="decimal" placeholder="Opsional" />
               </label>
-              <label class="lbl">Daya maksimum perangkat (W)
-                <input id="power-estimate-peak" class="inp tabular" type="number" min="0" max="5000" step="0.1" inputmode="decimal" placeholder="Contoh: 8.0" />
+              <label class="lbl">Daya beban puncak manual (W)
+                <input id="power-estimate-peak" class="inp tabular" type="number" min="0" max="5000" step="0.1" inputmode="decimal" placeholder="Opsional" />
               </label>
             </div>
-            <p class="text-[11px] leading-relaxed" style="color:var(--text-3);">Isi berdasarkan spesifikasi atau pengukuran perangkat. Model menghitung Watt secara linier dari beban CPU, di antara nilai idle dan maksimum. Rating maksimum adaptor bukan konsumsi listrik perangkat. Hasilnya perkiraan, bukan pembacaan meter listrik.</p>
+            <p class="text-[11px] leading-relaxed" style="color:var(--text-3);">Model menghitung Watt secara linier dari beban CPU. Gunakan data perangkat atau meter listrik untuk kalibrasi; jangan memakai rating maksimum adaptor sebagai konsumsi aktual. Semua angka tetap estimasi, bukan pengukuran meter.</p>
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span id="power-estimate-form-status" class="text-[11.5px]" style="color:var(--text-3);" role="status" aria-live="polite">Profil belum diatur.</span>
-              <button id="power-estimate-save" type="submit" class="btn btn-sm btn-primary">Simpan profil</button>
+              <span id="power-estimate-form-status" class="text-[11.5px]" style="color:var(--text-3);" role="status" aria-live="polite">Mendeteksi profil perangkat…</span>
+              <button id="power-estimate-save" type="submit" class="btn btn-sm btn-primary">Simpan pengaturan</button>
             </div>
           </form>
         </div>
@@ -2157,7 +2164,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/markdown/markdown.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/searchcursor.min.js"></script>
-  <script src="/assets/app.js?v=20261222-estimated-power-1"></script>
+  <script src="/assets/app.js?v=20261222-auto-power-profile-1"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
