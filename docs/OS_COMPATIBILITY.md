@@ -95,5 +95,5 @@ Power monitoring prefers readable hardware sources from Linux powercap and hwmon
 - **Idle power (W):** the expected whole-device draw while the CPU is idle.
 - **Maximum power (W):** the expected whole-device draw under full CPU load; it must be greater than the idle value.
 - Estimated watts are linearly interpolated between those two values using CPU utilization. Energy totals are accumulated from the periodic samples and are not extrapolated across long gaps.
-- This is a model, not a physical measurement. It does not discover the true wattage of a device or automatically account for peripherals, displays, power-supply losses, or workloads not represented by CPU utilization. Configure values from device documentation or an external measurement; do not use an adapter's maximum rating as the device's idle consumption.
+- This is a model, not a physical measurement. It does not discover the true wattage of a device or automatically account for peripherals, displays, power-supply losses, or workloads not represented by CPU utilization. Configure values from device documentation or an external measurement; an adapter's maximum rating is not the device's actual idle or peak consumption.
 - Actual hardware sensor readings always take precedence. Estimated values are shown only when no readable hardware power sensor is found and the estimate profile is enabled.
