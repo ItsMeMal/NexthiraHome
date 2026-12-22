@@ -30,6 +30,23 @@ class PowerMonitoringUiTests(unittest.TestCase):
         self.assertNotIn('esc(data&&data.message?data.message:', js)
         self.assertIn("Tidak ada sensor daya yang bisa dibaca di perangkat ini.", js)
 
+    def test_estimation_profile_controls_are_available(self):
+        html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        for element_id in (
+            "power-estimate-form",
+            "power-estimate-enabled",
+            "power-estimate-idle",
+            "power-estimate-peak",
+            "power-estimate-form-status",
+        ):
+            self.assertIn(f'id="{element_id}"', html)
+
+    def test_estimated_mode_is_labeled_and_saved_through_api(self):
+        js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        self.assertIn('data.mode==="estimated"', js)
+        self.assertIn('api("/api/power/estimate"', js)
+        self.assertIn('status.textContent=estimated?"Estimasi"', js)
+
 
 if __name__ == "__main__":
     unittest.main()
