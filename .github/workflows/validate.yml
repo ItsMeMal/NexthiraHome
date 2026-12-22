@@ -75,10 +75,10 @@ jobs:
           const worker = fs.readFileSync("web/service-worker.js", "utf8");
           if (!worker.includes('url.pathname.startsWith("/api/")') || !worker.includes('url.pathname.startsWith("/v1/")')) throw new Error("PWA worker must bypass API and Gateway caching");
           for (const route of ["build_ai_gateway_router", "/v1/models", "/v1/chat/completions", "/providers", "/gateway/keys", "/deployments/{proposal_id}/approve"]) {
-            if (!ai.includes(route) && !fs.readFileSync("nexthira_home/server.py", "utf8").includes(route)) throw new Error(\`AI Gateway route \${route} is missing\`);
+            if (!ai.includes(route) && !fs.readFileSync("nexthira_home/server.py", "utf8").includes(route)) throw new Error("AI Gateway route " + route + " is missing");
           }
           for (const helper of ["_verify_gateway_key", "complete_agent_chat", "approve_app_install", "_validate_resolved_target"]) {
-            if (!ai.includes(helper)) throw new Error(\`AI Gateway helper \${helper} is missing\`);
+            if (!ai.includes(helper)) throw new Error("AI Gateway helper " + helper + " is missing");
           }
           for (const guard of ["public_config", "validate_base_url", "build_ai_router", "SYSTEM_PROMPT"]) {
             if (!ai.includes(guard)) throw new Error(`AI backend component ${guard} is missing`);
