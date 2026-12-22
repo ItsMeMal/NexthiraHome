@@ -413,9 +413,9 @@ def _read_estimated_power_status(timestamp: float, profile: dict[str, Any]) -> d
         ),
         "readings": [{
             "id": source_id,
-            "label": "Estimasi konsumsi perangkat",
-            "provider": "Estimasi software · beban CPU",
-            "scope": "Perangkat · profil daya manual (estimasi)",
+            "label": state["label"] if state else "Estimasi konsumsi perangkat",
+            "provider": state["provider"] if state else "Estimasi software · beban CPU",
+            "scope": state["scope"] if state else "Profil perangkat · estimasi",
             "watts": round(watts, 3) if watts is not None else None,
             "energy_kwh": round(total_wh / 1000, 6),
             "today_kwh": round(float(today) / 1000, 6),
