@@ -1,30 +1,52 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import ipaddress
 import json
 import os
 import re
+import secrets
+import socket
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
 from fastapi import APIRouter, HTTPException, Request
 
+from . import app_store
+
 CONFIG_PATH = Path(os.environ.get("NEXTHIRA_AI_CONFIG_FILE", "/etc/nexthira-home/ai.json"))
 MAX_MESSAGES = 24
 MAX_MESSAGE_CHARS = 12_000
 MAX_TOTAL_CHARS = 24_000
+MAX_PROVIDER_COUNT = 12
+PENDING_DEPLOYMENT_TTL = 15 * 60
+_PENDING_DEPLOYMENTS: dict[str, dict[str, Any]] = {}
+
 SYSTEM_PROMPT = (
     "You are the NexthiraHome homelab assistant. Help with Linux, self-hosting, Docker, "
     "storage, networking, and Proxmox. Answer in Indonesian unless the user writes in another "
-    "language. Explain risks before suggesting destructive operations. You cannot inspect this "
-    "server or run commands; never claim that you have executed an action. Ask the user to verify "
-    "commands before running them. Do not request passwords, API tokens, or private keys."
+    "language. You may inspect the curated NexthiraHome App Store catalog and prepare an app "
+    "installation proposal when the user explicitly asks to install or deploy an app from that "
+    "catalog. Preparing a proposal does not install anything: the dashboard user must press the "
+    "approval button. Never claim a deployment has started or completed until the approval API "
+    "reports that it started. You cannot run arbitrary shell commands, deploy arbitrary Git "
+    "repositories, or edit server files. Never ask for passwords, API tokens, or private keys."
 )
+
+
+class ProviderFailure(Exception):
+    def __init__(self, status_code: int, detail: str):
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
 
 
 def validate_base_url(value: Any) -> str:
@@ -45,11 +67,19 @@ def validate_base_url(value: Any) -> str:
         local_http = hostname.lower() == "localhost"
         try:
             address = ipaddress.ip_address(hostname)
-            local_http = local_http or address.is_loopback or address.is_private or address.is_link_local
+            local_http = local_http or (address.is_private and not address.is_link_local) or address.is_loopback
         except ValueError:
             pass
         if not local_http:
             raise HTTPException(400, "Plain HTTP is allowed only for localhost or a private IP address.")
+    try:
+        address = ipaddress.ip_address(hostname)
+    except ValueError:
+        address = None
+    if address is not None and (address.is_unspecified or address.is_multicast or address.is_reserved):
+        raise HTTPException(400, "AI provider address is not allowed.")
+    if address is not None and address.is_link_local:
+        raise HTTPException(400, "Link-local AI provider addresses are not allowed.")
     return raw
 
 
@@ -60,42 +90,83 @@ def validate_model(value: Any) -> str:
     return model
 
 
-def load_config() -> dict[str, str]:
+def validate_provider_id(value: Any) -> str:
+    provider_id = str(value or "").strip().lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,39}", provider_id):
+        raise HTTPException(400, "Provider ID must use 1–40 lowercase letters, numbers, dots, underscores, or hyphens.")
+    return provider_id
+
+
+def _read_raw_config() -> dict[str, Any]:
     try:
         data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            return {}
+        return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def _normalised_config() -> dict[str, Any]:
+    raw = _read_raw_config()
+    providers = raw.get("providers")
+    if not isinstance(providers, list):
+        providers = []
+        if raw.get("base_url") and raw.get("model"):
+            providers.append({
+                "id": "default",
+                "name": "Default",
+                "base_url": str(raw.get("base_url") or ""),
+                "model": str(raw.get("model") or ""),
+                "api_key": str(raw.get("api_key") or ""),
+                "enabled": True,
+            })
+    clean_providers: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in providers[:MAX_PROVIDER_COUNT]:
+        if not isinstance(item, dict):
+            continue
+        try:
+            provider_id = validate_provider_id(item.get("id"))
+            base_url = validate_base_url(item.get("base_url"))
+            model = validate_model(item.get("model"))
+        except HTTPException:
+            continue
+        if provider_id in seen:
+            continue
+        key = item.get("api_key")
+        if not isinstance(key, str) or len(key) > 2000 or "\n" in key or "\r" in key:
+            key = ""
+        name = str(item.get("name") or provider_id)[:64].strip() or provider_id
+        clean_providers.append({
+            "id": provider_id,
+            "name": name,
+            "base_url": base_url,
+            "model": model,
+            "api_key": key,
+            "enabled": item.get("enabled") is not False,
+        })
+        seen.add(provider_id)
+    default_provider = str(raw.get("default_provider") or "")
+    if default_provider not in seen:
+        default_provider = clean_providers[0]["id"] if clean_providers else ""
+    fallback_order = raw.get("fallback_order")
+    if not isinstance(fallback_order, list):
+        fallback_order = [item["id"] for item in clean_providers]
+    fallback_order = [item for item in fallback_order if isinstance(item, str) and item in seen]
+    if default_provider:
+        fallback_order = [default_provider, *[item for item in fallback_order if item != default_provider]]
+    fallback_order.extend(item["id"] for item in clean_providers if item["id"] not in fallback_order)
+    gateway_keys = raw.get("gateway_keys")
+    if not isinstance(gateway_keys, list):
+        gateway_keys = []
     return {
-        "base_url": str(data.get("base_url") or ""),
-        "model": str(data.get("model") or ""),
-        "api_key": str(data.get("api_key") or ""),
+        "providers": clean_providers,
+        "default_provider": default_provider,
+        "fallback_order": fallback_order,
+        "gateway_keys": [item for item in gateway_keys[:100] if isinstance(item, dict) and item.get("id") and item.get("hash")],
     }
 
 
-def public_config() -> dict[str, Any]:
-    data = load_config()
-    return {
-        "configured": bool(data.get("base_url") and data.get("model")),
-        "base_url": data.get("base_url", ""),
-        "model": data.get("model", ""),
-        "api_key_configured": bool(data.get("api_key")),
-    }
-
-
-def save_config(body: dict[str, Any]) -> dict[str, Any]:
-    base_url = validate_base_url(body.get("base_url"))
-    model = validate_model(body.get("model"))
-    previous = load_config()
-    key = body.get("api_key")
-    if key is None or key == "":
-        api_key = "" if body.get("clear_api_key") else previous.get("api_key", "")
-    elif not isinstance(key, str) or len(key) > 2000 or "\n" in key or "\r" in key:
-        raise HTTPException(400, "API key is invalid.")
-    else:
-        api_key = key.strip()
-    payload = {"base_url": base_url, "model": model, "api_key": api_key}
+def _write_config(data: dict[str, Any]) -> None:
     parent = CONFIG_PATH.parent
     try:
         parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -104,7 +175,7 @@ def save_config(body: dict[str, Any]) -> dict[str, Any]:
         try:
             os.fchmod(descriptor, 0o600)
             with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                json.dump(payload, handle)
+                json.dump(data, handle, ensure_ascii=False)
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temporary, CONFIG_PATH)
@@ -114,7 +185,268 @@ def save_config(body: dict[str, Any]) -> dict[str, Any]:
                 os.unlink(temporary)
     except OSError as exc:
         raise HTTPException(500, f"Could not save AI configuration: {exc}")
+
+
+def _write_gateway_config(data: dict[str, Any]) -> None:
+    payload = _read_raw_config()
+    payload.update({
+        "providers": data["providers"],
+        "default_provider": data["default_provider"],
+        "fallback_order": data["fallback_order"],
+        "gateway_keys": data["gateway_keys"],
+    })
+    default = next((item for item in data["providers"] if item["id"] == data["default_provider"]), None)
+    payload["base_url"] = default["base_url"] if default else ""
+    payload["model"] = default["model"] if default else ""
+    payload["api_key"] = default["api_key"] if default else ""
+    _write_config(payload)
+
+
+def load_config() -> dict[str, str]:
+    data = _normalised_config()
+    provider = next((item for item in data["providers"] if item["id"] == data["default_provider"]), None)
+    if provider is None:
+        return {"base_url": "", "model": "", "api_key": ""}
+    return {key: str(provider.get(key) or "") for key in ("base_url", "model", "api_key")}
+
+
+def public_config() -> dict[str, Any]:
+    data = _normalised_config()
+    provider = next((item for item in data["providers"] if item["id"] == data["default_provider"]), None)
+    if provider is None:
+        return {
+            "configured": False,
+            "base_url": "",
+            "model": "",
+            "api_key_configured": False,
+            "provider_id": "",
+            "provider_name": "",
+            "provider_count": len(data["providers"]),
+        }
+    return {
+        "configured": bool(provider["base_url"] and provider["model"]),
+        "base_url": provider["base_url"],
+        "model": provider["model"],
+        "api_key_configured": bool(provider["api_key"]),
+        "provider_id": provider["id"],
+        "provider_name": provider["name"],
+        "provider_count": len(data["providers"]),
+    }
+
+
+def save_config(body: dict[str, Any]) -> dict[str, Any]:
+    base_url = validate_base_url(body.get("base_url"))
+    model = validate_model(body.get("model"))
+    data = _normalised_config()
+    provider_id = validate_provider_id(body.get("provider_id") or data["default_provider"] or "default")
+    existing = next((item for item in data["providers"] if item["id"] == provider_id), None)
+    key = body.get("api_key")
+    if key is None or key == "":
+        api_key = "" if body.get("clear_api_key") else (existing or {}).get("api_key", "")
+    elif not isinstance(key, str) or len(key) > 2000 or "\n" in key or "\r" in key:
+        raise HTTPException(400, "API key is invalid.")
+    else:
+        api_key = key.strip()
+    name = str(body.get("provider_name") or (existing or {}).get("name") or "Default")[:64].strip() or "Default"
+    provider = {
+        "id": provider_id,
+        "name": name,
+        "base_url": base_url,
+        "model": model,
+        "api_key": api_key,
+        "enabled": True,
+    }
+    if existing:
+        data["providers"] = [provider if item["id"] == provider_id else item for item in data["providers"]]
+    else:
+        if len(data["providers"]) >= MAX_PROVIDER_COUNT:
+            raise HTTPException(409, f"A maximum of {MAX_PROVIDER_COUNT} providers is supported.")
+        data["providers"].insert(0, provider)
+    data["default_provider"] = provider_id
+    data["fallback_order"] = [provider_id, *[item for item in data["fallback_order"] if item != provider_id]]
+    _write_gateway_config(data)
     return public_config()
+
+
+def public_providers() -> list[dict[str, Any]]:
+    data = _normalised_config()
+    return [{
+        "id": item["id"],
+        "name": item["name"],
+        "base_url": item["base_url"],
+        "model": item["model"],
+        "api_key_configured": bool(item["api_key"]),
+        "enabled": item["enabled"],
+        "default": item["id"] == data["default_provider"],
+    } for item in data["providers"]]
+
+
+def save_provider(body: dict[str, Any]) -> list[dict[str, Any]]:
+    data = _normalised_config()
+    provider_id = validate_provider_id(body.get("id"))
+    name = str(body.get("name") or "").strip()
+    if not name or len(name) > 64:
+        raise HTTPException(400, "Provider name must contain 1–64 characters.")
+    base_url = validate_base_url(body.get("base_url"))
+    model = validate_model(body.get("model"))
+    existing = next((item for item in data["providers"] if item["id"] == provider_id), None)
+    key = body.get("api_key")
+    if key is None or key == "":
+        api_key = (existing or {}).get("api_key", "")
+    elif not isinstance(key, str) or len(key) > 2000 or "\n" in key or "\r" in key:
+        raise HTTPException(400, "API key is invalid.")
+    else:
+        api_key = key.strip()
+    provider = {"id": provider_id, "name": name, "base_url": base_url, "model": model, "api_key": api_key, "enabled": True}
+    if existing:
+        data["providers"] = [provider if item["id"] == provider_id else item for item in data["providers"]]
+    else:
+        if len(data["providers"]) >= MAX_PROVIDER_COUNT:
+            raise HTTPException(409, f"A maximum of {MAX_PROVIDER_COUNT} providers is supported.")
+        data["providers"].append(provider)
+    if not data["default_provider"]:
+        data["default_provider"] = provider_id
+    if provider_id not in data["fallback_order"]:
+        data["fallback_order"].append(provider_id)
+    _write_gateway_config(data)
+    return public_providers()
+
+
+def set_default_provider(provider_id: str) -> list[dict[str, Any]]:
+    data = _normalised_config()
+    provider_id = validate_provider_id(provider_id)
+    if not any(item["id"] == provider_id and item["enabled"] for item in data["providers"]):
+        raise HTTPException(404, "Enabled AI provider not found.")
+    data["default_provider"] = provider_id
+    data["fallback_order"] = [provider_id, *[item for item in data["fallback_order"] if item != provider_id]]
+    _write_gateway_config(data)
+    return public_providers()
+
+
+def delete_provider(provider_id: str) -> list[dict[str, Any]]:
+    data = _normalised_config()
+    provider_id = validate_provider_id(provider_id)
+    if not any(item["id"] == provider_id for item in data["providers"]):
+        raise HTTPException(404, "AI provider not found.")
+    data["providers"] = [item for item in data["providers"] if item["id"] != provider_id]
+    data["fallback_order"] = [item for item in data["fallback_order"] if item != provider_id]
+    if data["default_provider"] == provider_id:
+        data["default_provider"] = data["providers"][0]["id"] if data["providers"] else ""
+        if data["default_provider"]:
+            data["fallback_order"] = [data["default_provider"], *data["fallback_order"]]
+    _write_gateway_config(data)
+    return public_providers()
+
+
+def create_gateway_key(name: str) -> dict[str, Any]:
+    label = str(name or "").strip()
+    if not label or len(label) > 64:
+        raise HTTPException(400, "Gateway key name must contain 1–64 characters.")
+    data = _normalised_config()
+    if len(data["gateway_keys"]) >= 100:
+        raise HTTPException(409, "The maximum of 100 gateway keys has been reached.")
+    key = "nhgw_" + secrets.token_urlsafe(32)
+    key_id = secrets.token_hex(6)
+    item = {
+        "id": key_id,
+        "name": label,
+        "hash": hashlib.sha256(key.encode("utf-8")).hexdigest(),
+        "last_four": key[-4:],
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    data["gateway_keys"].append(item)
+    _write_gateway_config(data)
+    return {"id": key_id, "name": label, "key": key, "last_four": item["last_four"], "created_at": item["created_at"]}
+
+
+def public_gateway_keys() -> list[dict[str, Any]]:
+    return [{
+        "id": item["id"],
+        "name": item.get("name", "Gateway key"),
+        "last_four": item.get("last_four", ""),
+        "created_at": item.get("created_at", ""),
+    } for item in _normalised_config()["gateway_keys"]]
+
+
+def delete_gateway_key(key_id: str) -> list[dict[str, Any]]:
+    data = _normalised_config()
+    if not any(item["id"] == key_id for item in data["gateway_keys"]):
+        raise HTTPException(404, "Gateway key not found.")
+    data["gateway_keys"] = [item for item in data["gateway_keys"] if item["id"] != key_id]
+    _write_gateway_config(data)
+    return public_gateway_keys()
+
+
+def _provider_by_id(provider_id: str) -> dict[str, Any] | None:
+    return next((item for item in _normalised_config()["providers"] if item["id"] == provider_id and item["enabled"]), None)
+
+
+def _route_provider_ids(model: str) -> list[str]:
+    data = _normalised_config()
+    providers = data["providers"]
+    if model in {"default", "nexthira/default"}:
+        return list(data["fallback_order"])
+    direct = next((item for item in providers if item["id"] == model or item["model"] == model), None)
+    if direct:
+        return [direct["id"]]
+    raise HTTPException(404, "Unknown gateway model. Use nexthira/default or a configured provider ID.")
+
+
+def _provider_request(
+    config: dict[str, str],
+    messages: list[dict[str, Any]],
+    extras: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    url = config["base_url"].rstrip("/") + "/chat/completions"
+    payload: dict[str, Any] = {
+        "model": config["model"],
+        "messages": messages,
+        "stream": False,
+    }
+    allowed = {
+        "temperature", "max_tokens", "max_completion_tokens", "top_p",
+        "presence_penalty", "frequency_penalty", "stop", "tools",
+        "tool_choice", "parallel_tool_calls", "response_format", "seed",
+    }
+    if extras:
+        payload.update({key: value for key, value in extras.items() if key in allowed})
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    if config.get("api_key"):
+        headers["Authorization"] = "Bearer " + config["api_key"]
+    request = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=90) as response:
+            raw = response.read(2_000_001)
+    except urllib.error.HTTPError as exc:
+        detail = exc.read(1200).decode("utf-8", "replace")
+        raise ProviderFailure(exc.code, detail[:800])
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise ProviderFailure(502, str(exc)[:300])
+    if len(raw) > 2_000_000:
+        raise ProviderFailure(502, "AI response was larger than the 2 MB limit.")
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise ProviderFailure(502, "AI provider returned invalid JSON.")
+    if not isinstance(data, dict) or not isinstance(data.get("choices"), list) or not data["choices"]:
+        raise ProviderFailure(502, "AI provider returned an invalid OpenAI-compatible chat response.")
+    return data
+
+
+def complete_chat(config: dict[str, str], messages: list[dict[str, str]]) -> str:
+    try:
+        data = _provider_request(config, [{"role": "system", "content": SYSTEM_PROMPT}, *messages])
+    except ProviderFailure as exc:
+        raise HTTPException(502, f"AI provider error ({exc.status_code}): {exc.detail[:500]}")
+    try:
+        content = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        raise HTTPException(502, "AI provider returned an invalid OpenAI-compatible chat response.")
+    if isinstance(content, list):
+        content = "".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
+    if not isinstance(content, str) or not content.strip():
+        raise HTTPException(502, "AI provider returned an empty response.")
+    return content.strip()
 
 
 def validate_messages(raw: Any) -> list[dict[str, str]]:
@@ -137,33 +469,258 @@ def validate_messages(raw: Any) -> list[dict[str, str]]:
     return messages
 
 
-def complete_chat(config: dict[str, str], messages: list[dict[str, str]]) -> str:
-    url = config["base_url"].rstrip("/") + "/chat/completions"
-    payload = {"model": config["model"], "messages": [{"role": "system", "content": SYSTEM_PROMPT}, *messages], "stream": False}
-    headers = {"Content-Type": "application/json", "Accept": "application/json"}
-    if config.get("api_key"):
-        headers["Authorization"] = "Bearer " + config["api_key"]
-    request = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
-    try:
-        with urllib.request.urlopen(request, timeout=90) as response:
-            raw = response.read(2_000_001)
-    except urllib.error.HTTPError as exc:
-        detail = exc.read(1200).decode("utf-8", "replace")
-        raise HTTPException(502, f"AI provider returned HTTP {exc.code}: {detail[:800]}")
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise HTTPException(502, f"Could not reach the configured AI provider: {str(exc)[:300]}")
-    if len(raw) > 2_000_000:
-        raise HTTPException(502, "AI response was larger than the 2 MB limit.")
-    try:
-        data = json.loads(raw.decode("utf-8"))
-        content = data["choices"][0]["message"]["content"]
-    except (UnicodeDecodeError, ValueError, KeyError, IndexError, TypeError):
-        raise HTTPException(502, "AI provider returned an invalid OpenAI-compatible chat response.")
-    if isinstance(content, list):
-        content = "".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
-    if not isinstance(content, str) or not content.strip():
-        raise HTTPException(502, "AI provider returned an empty response.")
-    return content.strip()
+def _validate_gateway_messages(raw: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw, list) or not raw or len(raw) > MAX_MESSAGES:
+        raise HTTPException(400, f"Send between 1 and {MAX_MESSAGES} chat messages.")
+    messages: list[dict[str, Any]] = []
+    total = 0
+    allowed_roles = {"system", "developer", "user", "assistant", "tool"}
+    for item in raw:
+        if not isinstance(item, dict) or item.get("role") not in allowed_roles:
+            raise HTTPException(400, "Gateway message role is not supported.")
+        content = item.get("content")
+        if content is not None and not isinstance(content, (str, list)):
+            raise HTTPException(400, "Gateway message content must be text or a content array.")
+        total += len(json.dumps(item, ensure_ascii=False))
+        if total > MAX_TOTAL_CHARS:
+            raise HTTPException(413, "Chat context is too large.")
+        messages.append(item)
+    return messages
+
+
+def _agent_tool_definitions() -> list[dict[str, Any]]:
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": "list_available_apps",
+                "description": "List the curated apps that can be installed through NexthiraHome App Store. Call this when the user asks what can be deployed.",
+                "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "prepare_app_install",
+                "description": "Prepare an installation proposal for one curated App Store app. This never installs it; the dashboard user must approve the proposal.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "app_id": {"type": "string", "enum": list(app_store.APP_CATALOG.keys())},
+                        "port": {"type": "integer", "minimum": 1024, "maximum": 65535},
+                    },
+                    "required": ["app_id"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+    ]
+
+
+def _run_agent_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    if name == "list_available_apps":
+        runtime = app_store.docker_runtime()
+        architecture = runtime.get("architecture")
+        return {
+            "docker": runtime,
+            "apps": [{
+                "id": app_id,
+                "name": app["name"],
+                "description": app["description"],
+                "resource_level": app["resource_level"],
+                "default_port": app["default_port"],
+                **app_store.app_compatibility(app_id, architecture),
+            } for app_id, app in app_store.APP_CATALOG.items()],
+        }
+    if name != "prepare_app_install":
+        return {"ok": False, "error": "Tool is not available."}
+    app_id = app_store.validate_app_id(arguments.get("app_id"))
+    runtime = app_store.docker_runtime()
+    if not runtime.get("running"):
+        return {"ok": False, "error": "Docker Engine is not running. Start Docker from App Store first."}
+    compatibility = app_store.app_compatibility(app_id, runtime.get("architecture"))
+    if not compatibility["compatible"]:
+        return {"ok": False, "error": compatibility["reason"]}
+    app = app_store.APP_CATALOG[app_id]
+    port = app_store.validate_port(arguments.get("port"), int(app["default_port"]))
+    for binding in app["ports"]:
+        candidate = port if binding.get("primary") else int(binding["host"])
+        socket_type = socket.SOCK_STREAM if binding["protocol"] == "tcp" else socket.SOCK_DGRAM
+        try:
+            with socket.socket(socket.AF_INET, socket_type) as probe:
+                probe.bind(("0.0.0.0", candidate))
+        except OSError:
+            return {"ok": False, "error": f"Host port {candidate}/{binding['protocol']} is already in use."}
+    existing = next((item for item in app_store.installed_apps() if item["id"] == app_id), None)
+    if existing:
+        return {"ok": False, "error": "This app is already installed."}
+    now = time.time()
+    for proposal_id, item in list(_PENDING_DEPLOYMENTS.items()):
+        if item["expires_at"] <= now:
+            _PENDING_DEPLOYMENTS.pop(proposal_id, None)
+        elif item["app_id"] == app_id and item["port"] == port:
+            return {"ok": True, "proposal": _public_pending(proposal_id, item)}
+    proposal_id = secrets.token_urlsafe(18)
+    proposal = {
+        "app_id": app_id,
+        "port": port,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "expires_at": now + PENDING_DEPLOYMENT_TTL,
+    }
+    _PENDING_DEPLOYMENTS[proposal_id] = proposal
+    return {"ok": True, "approval_required": True, "proposal": _public_pending(proposal_id, proposal)}
+
+
+def _public_pending(proposal_id: str, item: dict[str, Any]) -> dict[str, Any]:
+    app = app_store.APP_CATALOG[item["app_id"]]
+    return {
+        "id": proposal_id,
+        "app_id": item["app_id"],
+        "name": app["name"],
+        "description": app["description"],
+        "port": item["port"],
+        "resource_level": app["resource_level"],
+        "storage": "Penyimpanan sistem NexthiraHome",
+        "expires_at": item["expires_at"],
+    }
+
+
+def pending_deployments() -> list[dict[str, Any]]:
+    now = time.time()
+    pending = []
+    for proposal_id, item in list(_PENDING_DEPLOYMENTS.items()):
+        if item["expires_at"] <= now:
+            _PENDING_DEPLOYMENTS.pop(proposal_id, None)
+            continue
+        pending.append(_public_pending(proposal_id, item))
+    return pending
+
+
+def approve_app_install(proposal_id: str) -> dict[str, Any]:
+    item = _PENDING_DEPLOYMENTS.get(proposal_id)
+    if not item or item["expires_at"] <= time.time():
+        _PENDING_DEPLOYMENTS.pop(proposal_id, None)
+        raise HTTPException(404, "Deployment proposal expired or was not found. Ask the AI to prepare it again.")
+    result = app_store.start_app_install(item["app_id"], {"port": item["port"], "location": "system"})
+    _PENDING_DEPLOYMENTS.pop(proposal_id, None)
+    return result
+
+
+def _agent_chat_with_provider(provider: dict[str, Any], messages: list[dict[str, Any]]) -> dict[str, Any]:
+    history: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}, *messages]
+    pending: list[dict[str, Any]] = []
+    tools = _agent_tool_definitions()
+    for _round in range(4):
+        try:
+            response = _provider_request(provider, history, {"tools": tools, "tool_choice": "auto"})
+        except ProviderFailure as exc:
+            if exc.status_code in {400, 404, 422}:
+                try:
+                    response = _provider_request(provider, history)
+                    message = response["choices"][0]["message"]
+                    return {
+                        "message": str(message.get("content") or "").strip(),
+                        "model": provider["model"],
+                        "pending_deployments": pending,
+                        "tool_support": False,
+                    }
+                except (ProviderFailure, KeyError, IndexError, TypeError):
+                    raise exc
+            raise
+        try:
+            message = response["choices"][0]["message"]
+        except (KeyError, IndexError, TypeError):
+            raise ProviderFailure(502, "Provider returned an invalid assistant message.")
+        tool_calls = message.get("tool_calls") or []
+        if not isinstance(tool_calls, list) or not tool_calls:
+            content = message.get("content")
+            if isinstance(content, list):
+                content = "".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
+            return {
+                "message": str(content or "").strip(),
+                "model": provider["model"],
+                "pending_deployments": pending,
+                "tool_support": True,
+            }
+        history.append(message)
+        for call in tool_calls[:4]:
+            function = call.get("function") if isinstance(call, dict) else None
+            name = function.get("name") if isinstance(function, dict) else ""
+            raw_arguments = function.get("arguments", "{}") if isinstance(function, dict) else "{}"
+            try:
+                arguments = json.loads(raw_arguments) if isinstance(raw_arguments, str) else raw_arguments
+                if not isinstance(arguments, dict):
+                    raise ValueError("Tool arguments must be an object.")
+                result = _run_agent_tool(str(name), arguments)
+                if result.get("proposal"):
+                    pending.append(result["proposal"])
+            except (ValueError, TypeError, HTTPException) as exc:
+                detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
+                result = {"ok": False, "error": str(detail)[:500]}
+            history.append({
+                "role": "tool",
+                "tool_call_id": str(call.get("id") or ""),
+                "content": json.dumps(result, ensure_ascii=False),
+            })
+    return {
+        "message": "Gue sudah menyiapkan informasi yang diperlukan. Untuk mencegah loop tool, lanjutkan dengan pesan berikutnya.",
+        "model": provider["model"],
+        "pending_deployments": pending,
+        "tool_support": True,
+    }
+
+
+def complete_agent_chat(messages: list[dict[str, str]]) -> dict[str, Any]:
+    data = _normalised_config()
+    provider_ids = _route_provider_ids("nexthira/default")
+    failures: list[str] = []
+    for provider_id in provider_ids:
+        provider = next((item for item in data["providers"] if item["id"] == provider_id and item["enabled"]), None)
+        if not provider:
+            continue
+        try:
+            result = _agent_chat_with_provider(provider, messages)
+            result["provider_id"] = provider_id
+            if result["message"]:
+                return result
+            raise ProviderFailure(502, "Provider returned an empty response.")
+        except ProviderFailure as exc:
+            failures.append(f"{provider_id}: {exc.status_code}")
+            if exc.status_code not in {408, 429, 500, 502, 503, 504}:
+                raise HTTPException(502, f"AI provider {provider_id} failed ({exc.status_code}): {exc.detail[:400]}")
+    raise HTTPException(502, "All configured AI providers failed. " + ", ".join(failures[:6]))
+
+
+def _verify_gateway_key(request: Request) -> None:
+    authorization = request.headers.get("authorization", "")
+    if not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, "A Nexthira Gateway bearer key is required.", headers={"WWW-Authenticate": "Bearer"})
+    supplied = authorization[7:].strip()
+    supplied_hash = hashlib.sha256(supplied.encode("utf-8")).hexdigest()
+    for item in _normalised_config()["gateway_keys"]:
+        stored_hash = str(item.get("hash") or "")
+        if stored_hash and hmac.compare_digest(supplied_hash, stored_hash):
+            return
+    raise HTTPException(401, "Invalid Nexthira Gateway key.", headers={"WWW-Authenticate": "Bearer"})
+
+
+def _gateway_chat(model: str, messages: list[dict[str, Any]], extras: dict[str, Any]) -> dict[str, Any]:
+    provider_ids = _route_provider_ids(model)
+    data = _normalised_config()
+    failures: list[str] = []
+    for provider_id in provider_ids:
+        provider = next((item for item in data["providers"] if item["id"] == provider_id and item["enabled"]), None)
+        if not provider:
+            continue
+        try:
+            response = _provider_request(provider, messages, extras)
+            response["model"] = model
+            return response
+        except ProviderFailure as exc:
+            failures.append(f"{provider_id}: {exc.status_code}")
+            if exc.status_code not in {408, 429, 500, 502, 503, 504}:
+                raise HTTPException(502, f"AI provider {provider_id} failed ({exc.status_code}): {exc.detail[:400]}")
+    raise HTTPException(502, "All configured AI providers failed. " + ", ".join(failures[:6]))
 
 
 def build_ai_router(
@@ -184,16 +741,110 @@ def build_ai_router(
         require_post_origin(request)
         return save_config(json_body(await request.json()))
 
+    @router.get("/providers")
+    async def ai_providers(request: Request):
+        require_auth(request)
+        return {"providers": public_providers()}
+
+    @router.post("/providers")
+    async def ai_provider_add(request: Request):
+        require_auth(request)
+        require_post_origin(request)
+        return {"providers": save_provider(json_body(await request.json()))}
+
+    @router.post("/providers/{provider_id}/default")
+    async def ai_provider_default(provider_id: str, request: Request):
+        require_auth(request)
+        require_post_origin(request)
+        return {"providers": set_default_provider(provider_id)}
+
+    @router.delete("/providers/{provider_id}")
+    async def ai_provider_delete(provider_id: str, request: Request):
+        require_auth(request)
+        require_post_origin(request)
+        return {"providers": delete_provider(provider_id)}
+
+    @router.get("/gateway/keys")
+    async def ai_gateway_keys(request: Request):
+        require_auth(request)
+        return {"keys": public_gateway_keys()}
+
+    @router.post("/gateway/keys")
+    async def ai_gateway_key_create(request: Request):
+        require_auth(request)
+        require_post_origin(request)
+        body = json_body(await request.json())
+        return create_gateway_key(str(body.get("name") or ""))
+
+    @router.delete("/gateway/keys/{key_id}")
+    async def ai_gateway_key_delete(key_id: str, request: Request):
+        require_auth(request)
+        require_post_origin(request)
+        return {"keys": delete_gateway_key(key_id)}
+
+    @router.get("/deployments")
+    async def ai_deployments(request: Request):
+        require_auth(request)
+        return {"pending": pending_deployments()}
+
+    @router.post("/deployments/{proposal_id}/approve")
+    async def ai_deployment_approve(proposal_id: str, request: Request):
+        require_auth(request)
+        require_post_origin(request)
+        operation = approve_app_install(proposal_id)
+        return {"ok": True, "operation": operation}
+
     @router.post("/chat")
     async def ai_chat(request: Request):
         require_auth(request)
         require_post_origin(request)
         body = json_body(await request.json())
         messages = validate_messages(body.get("messages"))
-        config = load_config()
-        if not config.get("base_url") or not config.get("model"):
+        if not load_config().get("base_url") or not load_config().get("model"):
             raise HTTPException(409, "Configure an AI provider and model first.")
-        answer = await asyncio.to_thread(complete_chat, config, messages)
-        return {"message": answer, "model": config["model"]}
+        result = await asyncio.to_thread(complete_agent_chat, messages)
+        return {
+            "message": result["message"],
+            "model": result.get("model", ""),
+            "provider_id": result.get("provider_id", ""),
+            "pending_deployments": result.get("pending_deployments", []),
+            "tool_support": result.get("tool_support", True),
+        }
+
+    return router
+
+
+def build_ai_gateway_router() -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/v1/models")
+    async def gateway_models(request: Request):
+        _verify_gateway_key(request)
+        data = _normalised_config()
+        models = [{"id": "nexthira/default", "object": "model", "owned_by": "nexthira"}]
+        models.extend({
+            "id": item["id"],
+            "object": "model",
+            "owned_by": "nexthira",
+        } for item in data["providers"] if item["enabled"])
+        return {"object": "list", "data": models}
+
+    @router.post("/v1/chat/completions")
+    async def gateway_chat_completions(request: Request):
+        _verify_gateway_key(request)
+        body = json.loads((await request.body()).decode("utf-8") or "{}")
+        if not isinstance(body, dict):
+            raise HTTPException(400, "Request body must be a JSON object.")
+        if body.get("stream") is True:
+            raise HTTPException(501, "Streaming is not enabled on this Nexthira Gateway build.")
+        model = str(body.get("model") or "nexthira/default")
+        messages = _validate_gateway_messages(body.get("messages"))
+        allowed = {
+            "temperature", "max_tokens", "max_completion_tokens", "top_p",
+            "presence_penalty", "frequency_penalty", "stop", "tools",
+            "tool_choice", "parallel_tool_calls", "response_format", "seed",
+        }
+        extras = {key: body[key] for key in allowed if key in body}
+        return await asyncio.to_thread(_gateway_chat, model, messages, extras)
 
     return router
