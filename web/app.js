@@ -344,6 +344,7 @@ function renderOverviewPower(data){
  const watts=$("#overview-power-watts"),today=$("#overview-power-today"),month=$("#overview-power-month");
  const readings=data&&Array.isArray(data.readings)?data.readings.filter(item=>item&&typeof item==="object"):[];
  const formatEnergy=value=>{
+  if(value==null)return "—";
   const number=Number(value);
   return Number.isFinite(number)&&number>=0?number.toFixed(3)+" kWh":"—";
  };
@@ -998,7 +999,7 @@ function renderPowerMonitoring(data){
  grid.innerHTML=readings.map(reading=>{
   const current=reading.watts==null?null:Number(reading.watts);
   const watts=current!==null&&Number.isFinite(current)&&current>=0?current.toFixed(2)+" W":"Menunggu sampel";
-  const formatEnergy=value=>{const number=Number(value);return Number.isFinite(number)&&number>=0?number.toFixed(4)+" kWh":"—";};
+  const formatEnergy=value=>{if(value==null)return "—";const number=Number(value);return Number.isFinite(number)&&number>=0?number.toFixed(4)+" kWh":"—";};
   const energy=formatEnergy(reading.energy_kwh),today=formatEnergy(reading.today_kwh),month=formatEnergy(reading.month_kwh);
   return '<div class="rounded-2xl p-4 border space-y-3" style="border-color:var(--line-soft);background:var(--surface-2);">'+
    '<div class="min-w-0"><div class="font-semibold text-[13px] truncate">'+esc(powerDisplayText(reading.label,"Sensor daya"))+'</div><div class="text-[11px] mt-1" style="color:var(--text-3);">'+esc(powerDisplayText(reading.provider,"Provider tidak diketahui"))+' · '+esc(powerDisplayText(reading.scope,"Cakupan tidak diketahui"))+'</div></div>'+
