@@ -56,7 +56,7 @@ The System page shows each capability, its availability, and the reason when it 
 | Database Manager | Current adapter: Debian-family + APT + systemd | Disabled |
 | Docker App Store | Existing Docker runtime; automatic install currently requires Debian-family + APT + systemd | Disabled |
 | Host reboot / shutdown | Root plus systemd or OpenRC | Disabled |
-| Power readings | Linux powercap / hwmon sensors when exposed by the kernel | Only when readable sensors are exposed; otherwise unavailable |
+| Power readings | Linux powercap / hwmon sensors; optional CPU-load estimate with a manually configured idle / peak power profile | Same sensor detection and optional CPU-load estimate when psutil can read CPU usage; estimates require a manually configured profile |
 | File manager | Restricted by filesystem permissions | Restricted to the Termux user's home directory |
 | Backup / restore | Writable configured paths | Termux-owned application paths |
 
@@ -86,3 +86,14 @@ GET /api/system/info includes a platform object containing:
 - capabilities: individual supported flags with explanatory reason strings
 
 Feature code should consult the capability map before invoking OS-specific commands. Do not infer support from the distribution name alone.
+
+
+### Power monitoring modes
+
+Power monitoring prefers readable hardware sources from Linux powercap and hwmon. When no hardware power source is available, the dashboard can optionally use a software estimate based on CPU utilization and a user-entered device profile:
+
+- **Idle power (W):** the expected whole-device draw while the CPU is idle.
+- **Maximum power (W):** the expected whole-device draw under full CPU load; it must be greater than the idle value.
+- Estimated watts are linearly interpolated between those two values using CPU utilization. Energy totals are accumulated from the periodic samples and are not extrapolated across long gaps.
+- This is a model, not a physical measurement. It does not discover the true wattage of a device or automatically account for peripherals, displays, power-supply losses, or workloads not represented by CPU utilization. Configure values from device documentation or an external measurement; do not use an adapter's maximum rating as the device's idle consumption.
+- Actual hardware sensor readings always take precedence. Estimated values are shown only when no readable hardware power sensor is found and the estimate profile is enabled.
