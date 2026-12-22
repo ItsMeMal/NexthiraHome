@@ -40,16 +40,16 @@ jobs:
           if (/id="login-view" class="[^"]*\bhidden\b/.test(html)) throw new Error("Login fallback must be visible before JavaScript starts");
           if (/id="toggle-password"[^>]*class="[^"]*\blogin-submit\b/.test(html)) throw new Error("Password toggle must not use the submit loading class");
           if (!/type="submit"[^>]*login-submit/.test(html)) throw new Error("Login submit loading class is missing");
-          if (!html.includes("/assets/app.js?v=20261222-dialogs-snapshots-1")) throw new Error("Startup script cache key was not bumped");
+          if (!html.includes("/assets/app.js?v=20261222-file-editor-ai-1")) throw new Error("Startup script cache key was not bumped");
           if (!html.includes("nexthira-auth-visibility-guard")) throw new Error("Login visibility fallback is missing");
           if (html.includes("/assets/app.css")) throw new Error("Legacy shell stylesheet must not be loaded");
-          if (!html.includes("/assets/feature-components.css?v=20261222-preview-layout-2")) throw new Error("Feature component stylesheet is missing");
+          if (!html.includes("/assets/feature-components.css?v=20261222-file-editor-ai-1")) throw new Error("Feature component stylesheet is missing");
           if (!html.includes('class="desktop-navbar items-center')) throw new Error("Desktop navigation hook is missing");
           if (!html.includes('class="mobile-dock fixed')) throw new Error("Mobile navigation hook is missing");
           if (!html.includes(".desktop-navbar") || !html.includes("display: flex !important")) throw new Error("Desktop navigation visibility rule is missing");
           if (!html.includes("@media (max-width: 1023px)")) throw new Error("Responsive navigation breakpoint is missing");
           if (!html.includes("showStartupError")) throw new Error("Startup error reporting is missing");
-          for (const page of ["proxmox", "proxmox-monitoring", "lan", "monitoring"]) { if (!html.includes(`id="page-${page}"`)) throw new Error(`Existing dashboard page ${page} is missing`); }
+          for (const page of ["proxmox", "proxmox-monitoring", "lan", "monitoring", "ai"]) { if (!html.includes(`id="page-${page}"`)) throw new Error(`Existing dashboard page ${page} is missing`); }
           if (!html.includes('data-page="proxmox-monitoring"') || !html.includes('data-sheet="proxmox-monitoring"')) throw new Error("Proxmox monitoring navigation is missing");
           if (!js.includes('"proxmox-monitoring"')) throw new Error("Proxmox monitoring route is missing");
           if (/\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/.test(js)) throw new Error("Native browser dialogs must be replaced by NexthiraHome dialogs");
@@ -60,6 +60,18 @@ jobs:
             if (!js.includes(helper)) throw new Error(`Custom dialog helper ${helper} is missing`);
           }
           if (!js.includes("data-proxmox-snapshots") || !js.includes("data-proxmox-snapshot-action")) throw new Error("Proxmox snapshot controls are missing");
+          for (const id of ["page-ai", "ai-config-form", "ai-chat-form", "file-editor-modal", "file-editor-source"]) {
+            if (!html.includes(`id="${id}"`)) throw new Error(`AI or file editor UI ${id} is missing`);
+          }
+          for (const helper of ["function openFileEditor", "function saveFileEditor", "async function loadAI", "async function sendAIMessage"]) {
+            if (!js.includes(helper)) throw new Error(`AI or file editor helper ${helper} is missing`);
+          }
+          const editor = fs.readFileSync("nexthira_home/file_editor.py", "utf8");
+          if (!editor.includes("_create_backup") || !editor.includes("MAX_BACKUPS_PER_FILE")) throw new Error("Automatic file backups are missing");
+          const ai = fs.readFileSync("nexthira_home/ai_assistant.py", "utf8");
+          for (const guard of ["public_config", "validate_base_url", "build_ai_router", "SYSTEM_PROMPT"]) {
+            if (!ai.includes(guard)) throw new Error(`AI backend component ${guard} is missing`);
+          }
           const proxmox = fs.readFileSync("nexthira_home/proxmox_manager.py", "utf8");
           for (const route of ["list_guest_snapshots", "create_guest_snapshot", "delete_guest_snapshot", "rollback_guest_snapshot"]) {
             if (!proxmox.includes(route)) throw new Error(`Proxmox snapshot route ${route} is missing`);

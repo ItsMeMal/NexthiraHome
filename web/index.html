@@ -6,7 +6,9 @@
   <meta name="theme-color" content="#0B0E14" id="meta-theme-color" />
   <title>Nexthira Home</title>
   <meta name="description" content="Dashboard pribadi untuk memantau dan mengelola server rumah kamu dengan santai, rapi, hangat, dan cepat." />
-  <link rel="stylesheet" href="/assets/feature-components.css?v=20261222-preview-layout-2">
+  <link rel="stylesheet" href="/assets/feature-components.css?v=20261222-file-editor-ai-1">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css">
 
   <!-- Favicon ramah & modern -->
@@ -809,6 +811,7 @@
               <button type="button" data-page="databases" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-[13px] font-medium hover:bg-[var(--surface-2)] text-left transition-colors"><span class="w-7 h-7 rounded-xl flex items-center justify-center" style="background:var(--ok-soft); color:var(--ok)"><svg class="icon !w-4 !h-4"><use href="#i-database"/></svg></span>Database</button>
               <button type="button" data-page="backups" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-[13px] font-medium hover:bg-[var(--surface-2)] text-left transition-colors"><span class="w-7 h-7 rounded-xl flex items-center justify-center" style="background:var(--warn-soft); color:var(--warn)"><svg class="icon !w-4 !h-4"><use href="#i-archive"/></svg></span>Backup</button>
               <button type="button" data-page="users" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-[13px] font-medium hover:bg-[var(--surface-2)] text-left transition-colors"><span class="w-7 h-7 rounded-xl flex items-center justify-center" style="background:var(--sky-soft); color:var(--sky)"><svg class="icon !w-4 !h-4"><use href="#i-users"/></svg></span>Pengguna</button>
+              <button type="button" data-page="ai" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-[13px] font-medium hover:bg-[var(--surface-2)] text-left transition-colors"><span class="w-7 h-7 rounded-xl flex items-center justify-center" style="background:var(--accent-soft); color:var(--accent-text)"><svg class="icon !w-4 !h-4"><use href="#i-sparkles"/></svg></span>Asisten AI</button>
               <button type="button" data-page="settings" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-[13px] font-medium hover:bg-[var(--surface-2)] text-left transition-colors"><span class="w-7 h-7 rounded-xl flex items-center justify-center" style="background:var(--surface-2); color:var(--text-2)"><svg class="icon !w-4 !h-4"><use href="#i-settings"/></svg></span>Pengaturan</button>
             </div>
           </div>
@@ -1184,6 +1187,34 @@
           <p id="app-operation-message" class="text-[13px]" style="color:var(--text-2)"></p>
           <pre id="app-operation-output" class="update-output max-h-[260px] overflow-auto whitespace-pre-wrap"></pre>
         </section>
+        </div>
+      </section>
+
+      <!-- ================= ASISTEN AI ================= -->
+      <section class="page-view space-y-5" id="page-ai">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+          <div><h1 class="text-[26px] font-extrabold tracking-tight">Asisten AI</h1><p class="text-[13.5px] mt-0.5" style="color:var(--text-2);">Asisten untuk Linux, Docker, jaringan, dan homelab.</p></div>
+          <span id="ai-status" class="pill pill-warn">Belum dikonfigurasi</span>
+        </div>
+        <div class="card p-5 sm:p-6 space-y-4">
+          <div class="flex items-center justify-between gap-3"><div><h2 class="font-bold text-[16px]">Provider AI</h2><p class="text-[12px] mt-1" style="color:var(--text-3);">OpenAI-compatible · cloud API atau Ollama lokal</p></div><span class="pill pill-muted">Server-side</span></div>
+          <form id="ai-config-form" class="space-y-3">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <label class="lbl">Base URL<input id="ai-base-url" class="inp font-mono" type="url" placeholder="https://api.openai.com/v1" autocomplete="url" required /></label>
+              <label class="lbl">Model<input id="ai-model" class="inp font-mono" placeholder="gpt-4o-mini / qwen2.5:7b" maxlength="128" required /></label>
+            </div>
+            <label class="lbl">API key <span style="color:var(--text-3);font-weight:400;">(opsional untuk Ollama lokal)</span><input id="ai-api-key" class="inp font-mono" type="password" autocomplete="new-password" placeholder="Masukkan API key provider" /></label>
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="space-y-1"><label class="flex items-center gap-2 text-[12px]" style="color:var(--text-2);"><input id="ai-clear-key" type="checkbox" /> Hapus API key yang tersimpan</label><p id="ai-api-key-hint" class="text-[11px]" style="color:var(--text-3);">API key disimpan pada server.</p></div>
+              <button id="ai-config-save" type="submit" class="btn btn-primary btn-sm">Simpan provider</button>
+            </div>
+          </form>
+        </div>
+        <div class="card overflow-hidden">
+          <div class="flex items-center justify-between gap-3 px-5 py-4 border-b" style="border-color:var(--line-soft);"><div><h2 class="font-bold text-[15px]">Percakapan</h2><p class="text-[11px] mt-0.5" style="color:var(--text-3);">Riwayat hanya disimpan di browser selama halaman terbuka.</p></div><button type="button" id="ai-chat-reset" class="btn btn-sm">Bersihkan</button></div>
+          <div id="ai-chat-messages" class="ai-chat-messages" aria-live="polite"><div class="ai-chat-empty"><strong>Asisten homelab siap membantu.</strong><span>Atur provider terlebih dahulu, lalu mulai bertanya.</span></div></div>
+          <form id="ai-chat-form" class="ai-chat-form"><textarea id="ai-chat-input" class="inp ai-chat-input" rows="2" maxlength="12000" placeholder="Tanyakan sesuatu tentang homelab kamu..." required></textarea><button type="submit" id="ai-chat-send" class="btn btn-primary">Kirim</button></form>
+          <p class="px-5 pb-4 text-[11px] leading-relaxed" style="color:var(--text-3);">Pesan dikirim ke provider yang kamu atur. Jangan kirim password, token, private key, atau data sensitif. AI tidak dapat menjalankan perintah di server.</p>
         </div>
       </section>
 
@@ -1843,6 +1874,7 @@
         <button type="button" data-sheet="databases" class="card card-hover !rounded-2xl p-3.5 flex flex-col items-center gap-2"><svg class="icon" style="color:var(--ok)"><use href="#i-database"/></svg>Database</button>
         <button type="button" data-sheet="backups" class="card card-hover !rounded-2xl p-3.5 flex flex-col items-center gap-2"><svg class="icon" style="color:var(--warn)"><use href="#i-archive"/></svg>Backup</button>
         <button type="button" data-sheet="users" class="card card-hover !rounded-2xl p-3.5 flex flex-col items-center gap-2"><svg class="icon" style="color:var(--sky)"><use href="#i-users"/></svg>Pengguna</button>
+        <button type="button" data-sheet="ai" class="card card-hover !rounded-2xl p-3.5 flex flex-col items-center gap-2"><svg class="icon" style="color:var(--accent-text)"><use href="#i-sparkles"/></svg>Asisten AI</button>
         <button type="button" data-sheet="settings" class="card card-hover !rounded-2xl p-3.5 flex flex-row items-center justify-center gap-2 col-span-3"><svg class="icon" style="color:var(--text-2)"><use href="#i-settings"/></svg>Pengaturan tampilan & server</button>
       </div>
     </div>
@@ -1964,6 +1996,18 @@
     </form>
   </div>
 
+  <div id="file-editor-modal" class="fixed inset-0 z-[78] hidden items-center justify-center p-3 sm:p-6" style="background:var(--overlay);backdrop-filter:blur(8px);" role="dialog" aria-modal="true" aria-labelledby="file-editor-title">
+    <section class="file-editor-window card w-full max-w-[1120px] overflow-hidden">
+      <header class="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b" style="border-color:var(--line-soft);">
+        <div class="min-w-0"><div class="flex items-center gap-2"><h2 id="file-editor-title" class="font-bold text-[14px] truncate">Editor file</h2><span id="file-editor-language" class="pill pill-muted">TEXT</span><span id="file-editor-dirty" class="pill pill-warn hidden">Belum disimpan</span></div><p id="file-editor-path" class="text-[10px] font-mono mt-1 truncate" style="color:var(--text-3);"></p></div>
+        <button type="button" id="file-editor-close" class="btn btn-sm !p-2" aria-label="Tutup editor"><svg class="icon !w-4 !h-4"><use href="#i-x"/></svg></button>
+      </header>
+      <div class="file-editor-toolbar"><div class="flex items-center gap-2 min-w-0 flex-1"><input id="file-editor-search" class="inp !py-1.5 !text-[12px] min-w-0" placeholder="Cari dalam file..." /><button type="button" id="file-editor-search-prev" class="btn btn-sm" title="Hasil sebelumnya">↑</button><button type="button" id="file-editor-search-next" class="btn btn-sm" title="Hasil berikutnya">↓</button></div><span id="file-editor-lines" class="text-[10px] font-mono shrink-0" style="color:var(--text-3);">0 lines</span></div>
+      <div class="file-editor-body"><textarea id="file-editor-source" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>
+      <footer class="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 border-t" style="border-color:var(--line-soft);"><div class="text-[10px]" style="color:var(--text-3);">Maksimal 1 MB · Backup otomatis sebelum overwrite · Ctrl+S untuk simpan</div><div class="flex items-center gap-2"><button type="button" id="file-editor-ai" class="btn btn-sm">Tanya AI</button><button type="button" id="file-editor-cancel" class="btn btn-sm">Tutup</button><button type="button" id="file-editor-save" class="btn btn-primary btn-sm">Simpan</button></div></footer>
+    </section>
+  </div>
+
   <!-- Toast Mengambang -->
   <div id="toast-region" class="fixed bottom-[92px] lg:bottom-6 right-4 z-[90] flex flex-col gap-2 w-[310px] max-w-[calc(100vw-32px)] pointer-events-none" aria-live="polite"></div>
 
@@ -1989,6 +2033,17 @@
   </script>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js"></script>
-  <script src="/assets/app.js?v=20261222-dialogs-snapshots-1"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/python/python.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/xml/xml.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/css/css.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/htmlmixed/htmlmixed.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/yaml/yaml.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/shell/shell.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/markdown/markdown.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/searchcursor.min.js"></script>
+  <script src="/assets/app.js?v=20261222-file-editor-ai-1"></script>
 </body>
 </html>

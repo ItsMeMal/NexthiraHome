@@ -20,6 +20,8 @@ A custom, lightweight homelab control panel for Armbian devices such as the HG68
 - Persistent 30-second monitoring history, configurable thresholds and alert history
 - NexthiraHome update checker comparing the installed build with the GitHub main branch
 - Curated App Store for selected ARM64/AMD64 container apps, with install, lifecycle controls, logs, and persistent app data
+- In-browser UTF-8 text editor (up to 1 MB), with syntax highlighting where editor assets are available and automatic backups before saving
+- OpenAI-compatible AI assistant with server-side configuration for HTTPS APIs or private/local Ollama endpoints; no shell execution or automatic server changes
 
 ## OS-aware installation
 
@@ -44,6 +46,12 @@ The Git clone method remains available: clone this repository, enter the directo
 The System page displays the detected OS mode and individual feature availability. Unsupported controls are hidden or disabled, and the API rejects unsupported privileged operations.
 
 See docs/OS_COMPATIBILITY.md for the full capability matrix and platform-specific behavior.
+
+## File editor and AI assistant
+
+The File Manager editor handles UTF-8 text files up to 1 MB. Before a changed file is overwritten, NexthiraHome creates a private backup (directory mode 0700; files mode 0600), keeping the 10 most recent versions per file. Symbolic-link targets are rejected. CodeMirror provides syntax highlighting when its browser assets load; a plain-text fallback remains available.
+
+Configure the AI assistant with an OpenAI-compatible base URL and model. HTTPS works with cloud providers; plain HTTP is restricted to localhost or private IP addresses for local services such as Ollama. API keys are stored server-side with file mode 0600 and are never returned to the browser. Conversation history stays in browser memory and is sent to the configured provider when a message is submitted. The assistant cannot execute terminal commands or control the server.
 
 ## Security notes
 
@@ -116,7 +124,7 @@ Backups are not a substitute for an off-host copy. Copy important backups to sep
 
 ## App Store
 
-The App Store provides a small, curated catalog of self-hosted applications: Uptime Kuma, Vaultwarden, Syncthing, Jellyfin, and qBittorrent. It uses Docker Engine for these applications only; Docker is not required by the rest of NexthiraHome and is not installed automatically with the dashboard.
+The App Store provides a curated catalog of self-hosted applications: Uptime Kuma, Vaultwarden, Syncthing, Jellyfin, qBittorrent, Gitea, Mealie, and ChangeDetection.io. It uses Docker Engine for these applications only; Docker is not required by the rest of NexthiraHome and is not installed automatically with the dashboard.
 
 - Install Docker Engine on supported APT-based systems from the App Store when you choose to use it.
 - The catalog checks the host architecture before enabling an app. The current catalog targets AMD64 and ARM64 images; unsupported devices are shown as incompatible rather than attempting installation.
