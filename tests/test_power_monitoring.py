@@ -142,21 +142,46 @@ class PowerMonitoringTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "5000"):
                     power_monitoring.save_estimate_config(True, 2.0, 5001.0)
 
+    def test_estimation_does_not_accumulate_while_disabled(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            db_path = Path(temporary) / "power.sqlite3"
+            now = time.time()
+            with patch.object(power_monitoring, "DB_FILE", db_path), \
+                 patch.object(power_monitoring, "discover_power_sources", return_value=[]), \
+                 patch.object(power_monitoring.psutil, "cpu_percent", return_value=50.0):
+                power_monitoring.save_estimate_config(True, 2.0, 10.0)
+                power_monitoring.record_power_sample(now)
+                power_monitoring.save_estimate_config(False, 2.0, 10.0)
+                power_monitoring.save_estimate_config(True, 2.0, 10.0)
+                power_monitoring.record_power_sample(now + 30)
+                status = power_monitoring.read_power_status(now + 30)
+
+            self.assertEqual(status["mode"], "estimated")
+            self.assertEqual(status["readings"][0]["energy_kwh"], 0.0)
+
     def test_real_hardware_sensor_takes_precedence_over_estimation(self):
         with tempfile.TemporaryDirectory() as temporary:
             db_path = Path(temporary) / "power.sqlite3"
             now = time.time()
             source = self._source(1_000_000_000)
+            sources = []
             with patch.object(power_monitoring, "DB_FILE", db_path), \
-                 patch.object(power_monitoring, "discover_power_sources", return_value=[source]):
+                 patch.object(power_monitoring, "discover_power_sources", side_effect=lambda: sources), \
+                 patch.object(power_monitoring.psutil, "cpu_percent", return_value=50.0):
                 power_monitoring.save_estimate_config(True, 2.0, 10.0)
                 power_monitoring.record_power_sample(now)
+                sources.append(source)
                 source["raw_value"] = 1_600_000_000
                 power_monitoring.record_power_sample(now + 30)
-                status = power_monitoring.read_power_status(now + 30)
+                measured = power_monitoring.read_power_status(now + 30)
+                sources.clear()
+                power_monitoring.record_power_sample(now + 60)
+                estimated = power_monitoring.read_power_status(now + 60)
 
-            self.assertEqual(status["mode"], "measured")
-            self.assertEqual(status["readings"][0]["provider"], "Test provider")
+            self.assertEqual(measured["mode"], "measured")
+            self.assertEqual(measured["readings"][0]["provider"], "Test provider")
+            self.assertEqual(estimated["mode"], "estimated")
+            self.assertEqual(estimated["readings"][0]["energy_kwh"], 0.0)
 
 if __name__ == "__main__":
     unittest.main()
