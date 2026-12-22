@@ -1,0 +1,20 @@
+{
+  "id": "/",
+  "name": "NexthiraHome",
+  "short_name": "Nexthira",
+  "description": "Personal homelab dashboard and server control app.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0B0E14",
+  "theme_color": "#0B0E14",
+  "icons": [
+    {
+      "src": "/assets/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
