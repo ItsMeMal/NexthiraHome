@@ -1,6 +1,6 @@
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
-const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL", proxmoxMonitoring: null };
+const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL", proxmoxMonitoring: null, proxmoxSnapshotTarget: null };
 
 function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
 
@@ -8,7 +8,7 @@ const APP_VISUALS={"uptime-kuma":{bg:"linear-gradient(135deg,#22C55E,#0D9488)",i
 function appSquircle(id,icon,size){const v=APP_VISUALS[id],s=size||"";return v?'<span class="app-squircle '+s+'" style="background:'+v.bg+';"><svg class="icon !w-5 !h-5"><use href="#'+v.icon+'"/></svg></span>':'<span class="app-squircle '+s+'" style="background:linear-gradient(135deg,var(--accent),var(--accent-2));">'+(icon?'<span class="text-[20px]">'+esc(icon)+'</span>':'<svg class="icon !w-5 !h-5"><use href="#i-grid"/></svg>')+'</span>';}
 function serviceVisual(unit){const n=String(unit||"").toLowerCase();if(n.includes("cloudflared"))return{icon:"i-cloud",bg:"rgba(245,158,11,.16)",fg:"#F59E0B"};if(n.includes("docker"))return{icon:"i-box",bg:"rgba(14,165,233,.16)",fg:"#0EA5E9"};if(n.includes("maria")||n.includes("mysql")||n.includes("postgres"))return{icon:"i-database",bg:"rgba(16,185,129,.16)",fg:"#10B981"};if(n.includes("nginx")||n.includes("caddy"))return{icon:"i-wifi",bg:"rgba(20,184,166,.16)",fg:"#14B8A6"};if(n.includes("ssh"))return{icon:"i-terminal",bg:"rgba(148,163,184,.18)",fg:"var(--text)"};if(n.includes("tailscale"))return{icon:"i-shield",bg:"rgba(59,130,246,.16)",fg:"#3B82F6"};if(n.includes("fail2ban"))return{icon:"i-lock",bg:"rgba(244,63,94,.16)",fg:"#F43F5E"};return{icon:"i-layers",bg:"var(--accent-soft)",fg:"var(--accent-text)"};}
 const AVATAR_GRADS=["linear-gradient(135deg,#3B82F6,#06B6D4)","linear-gradient(135deg,#10B981,#14B8A6)","linear-gradient(135deg,#F59E0B,#F97316)","linear-gradient(135deg,#F43F5E,#FB7185)","linear-gradient(135deg,#0EA5E9,#2563EB)"];
-function bindServiceButtons(selector){$$(selector+" [data-service-action]").forEach(b=>b.onclick=async()=>{const action=b.dataset.serviceAction,unit=b.dataset.unit;if(action==="stop"&&!confirm("Matikan "+unit.replace(/\.service$/,"")+"?"))return;b.disabled=true;try{await api("/api/services/"+encodeURIComponent(unit)+"/"+action,{method:"POST",body:{}});toast(unit.replace(/\.service$/,"")+" berhasil di-"+(action==="start"?"nyalakan":action==="stop"?"matikan":"restart")+".");await loadServices();}catch(e){toast(e.message,true);}finally{b.disabled=false;}});}
+function bindServiceButtons(selector){$$(selector+" [data-service-action]").forEach(b=>b.onclick=async()=>{const action=b.dataset.serviceAction,unit=b.dataset.unit;if(action==="stop"&&!await dialogConfirm("Matikan "+unit.replace(/\.service$/,"")+"?"))return;b.disabled=true;try{await api("/api/services/"+encodeURIComponent(unit)+"/"+action,{method:"POST",body:{}});toast(unit.replace(/\.service$/,"")+" berhasil di-"+(action==="start"?"nyalakan":action==="stop"?"matikan":"restart")+".");await loadServices();}catch(e){toast(e.message,true);}finally{b.disabled=false;}});}
 
 function bytes(v) {
   let n = Number(v || 0);
@@ -30,6 +30,95 @@ function toast(message, error) {
   $("#toast-region").append(el);
   setTimeout(() => el.remove(), 4200);
 }
+
+let pendingDialogResolver = null;
+let pendingDialogKind = "alert";
+let dialogReturnFocus = null;
+
+function finishDialog(value) {
+  if (!pendingDialogResolver) return;
+  const resolve = pendingDialogResolver;
+  const focusTarget = dialogReturnFocus;
+  pendingDialogResolver = null;
+  dialogReturnFocus = null;
+  const modal = $("#dialog-modal");
+  modal?.classList.add("hidden");
+  modal?.classList.remove("flex");
+  const input = $("#dialog-input");
+  if (input) input.value = "";
+  resolve(value);
+  setTimeout(() => {
+    if (focusTarget && document.contains(focusTarget)) focusTarget.focus();
+  }, 0);
+}
+
+function openDialog(options = {}) {
+  const modal = $("#dialog-modal");
+  const form = $("#dialog-form");
+  const input = $("#dialog-input");
+  const kind = options.kind || "alert";
+  if (!modal || !form) return Promise.resolve(kind === "confirm" ? false : null);
+  if (pendingDialogResolver) finishDialog(pendingDialogKind === "confirm" ? false : null);
+
+  const inputWrap = $("#dialog-input-wrap");
+  const cancel = $("#dialog-cancel");
+  const confirm = $("#dialog-confirm");
+  const title = $("#dialog-title");
+  const message = $("#dialog-message");
+  pendingDialogKind = kind;
+  title.textContent = options.title || (kind === "confirm" ? "Konfirmasi" : kind === "prompt" ? "Masukkan nilai" : "Informasi");
+  message.textContent = String(options.message || "");
+  message.style.whiteSpace = "pre-line";
+  inputWrap.classList.toggle("hidden", kind !== "prompt");
+  cancel.classList.toggle("hidden", kind === "alert");
+  cancel.textContent = options.cancelLabel || "Batal";
+  confirm.textContent = options.confirmLabel || (kind === "alert" ? "Tutup" : "Lanjutkan");
+  confirm.classList.toggle("btn-danger", options.danger === true);
+  confirm.classList.toggle("btn-primary", options.danger !== true);
+  if (input) {
+    input.type = options.inputType || "text";
+    input.value = String(options.defaultValue == null ? "" : options.defaultValue);
+    input.placeholder = options.placeholder || "";
+    input.autocomplete = options.inputType === "password" ? "new-password" : "off";
+  }
+  dialogReturnFocus = document.activeElement;
+  modal.classList.remove("hidden");
+  modal.classList.add("flex");
+  setTimeout(() => {
+    if (kind === "prompt") { input?.focus(); input?.select(); }
+    else confirm?.focus();
+  }, 0);
+
+  return new Promise(resolve => { pendingDialogResolver = resolve; });
+}
+
+function dialogConfirm(message, options = {}) {
+  return openDialog(Object.assign({}, options, {kind:"confirm", message}));
+}
+function dialogPrompt(message, defaultValue = "", options = {}) {
+  return openDialog(Object.assign({}, options, {kind:"prompt", message, defaultValue}));
+}
+function dialogAlert(message, options = {}) {
+  return openDialog(Object.assign({}, options, {kind:"alert", message}));
+}
+
+$("#dialog-form")?.addEventListener("submit", event => {
+  event.preventDefault();
+  finishDialog(pendingDialogKind === "prompt" ? $("#dialog-input").value : true);
+});
+$("#dialog-cancel")?.addEventListener("click", () => {
+  finishDialog(pendingDialogKind === "confirm" ? false : null);
+});
+$("#dialog-modal")?.addEventListener("click", event => {
+  if (event.target === $("#dialog-modal")) finishDialog(pendingDialogKind === "confirm" ? false : null);
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && pendingDialogResolver) {
+    event.preventDefault();
+    finishDialog(pendingDialogKind === "confirm" ? false : null);
+  }
+});
+
 async function api(path, options) {
   options = options || {};
   const headers = Object.assign({}, options.headers || {});
@@ -299,8 +388,8 @@ function renderStorage(devices){
  state.storage=devices||[];const disks=state.storage.filter(x=>x.type==="disk"),parts=state.storage.filter(x=>x.type==="part"||x.type==="lvm"),mounted=parts.filter(x=>(x.mountpoints||[]).some(Boolean));
  $("#storage-summary").innerHTML=[["Disk fisik",disks.length,"var(--accent-text)"],["Partisi",parts.length,"var(--sky)"],["Terpasang",mounted.length,"var(--ok)"]].map(x=>'<div class="card card-hover p-4 sm:p-5 text-center"><div class="text-[12px] font-medium" style="color:var(--text-3);">'+x[0]+'</div><div class="text-[28px] font-extrabold mt-0.5 tabular" style="color:'+x[2]+';">'+x[1]+'</div></div>').join("");
  $("#storage-device-list").innerHTML=state.storage.map(x=>{const mount=(x.mountpoints||[]).find(Boolean),u=x.usage,disk=x.type==="disk";let a="";if(disk)a='<button class="btn btn-sm" data-smart="'+esc(x.path)+'">Cek SMART</button>';else if(x.uuid&&!mount)a='<button class="btn btn-sm" data-mount-uuid="'+esc(x.uuid)+'">Mount</button>';else if(x.uuid&&mount&&mount.startsWith("/mnt/"))a='<button class="btn btn-sm btn-danger" data-unmount-uuid="'+esc(x.uuid)+'" data-unmount="'+esc(mount)+'">Unmount</button>';return '<div class="p-4 rounded-[20px] border space-y-3 transition-colors hover:bg-[var(--surface-hover)]" style="border-color:var(--line);background:var(--surface-2);"><div class="flex flex-wrap items-center justify-between gap-3"><div class="flex items-center gap-3"><span class="w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0" style="background:'+(disk?"var(--accent-soft)":"var(--sky-soft)")+';color:'+(disk?"var(--accent-text)":"var(--sky)")+';"><svg class="icon !w-5 !h-5"><use href="#i-harddrive"/></svg></span><div><div class="font-bold text-[14.5px]">'+esc(x.label||x.model||x.name)+' <span class="font-mono text-[12px] font-normal" style="color:var(--text-3);">'+esc(x.path)+'</span></div><div class="text-[12px]" style="color:var(--text-3);">'+esc([x.transport&&String(x.transport).toUpperCase(),x.filesystem].filter(Boolean).join(" • ")||(disk?"Disk fisik":x.type))+'</div></div></div><div class="flex items-center gap-2">'+(mount?'<span class="pill pill-accent">'+esc(mount)+'</span>':'<span class="pill pill-muted">Belum mount</span>')+'<strong class="text-[13.5px] tabular">'+bytes(x.size)+'</strong></div></div>'+(u?'<div class="meter"><i style="width:'+u.percent+'%;background:linear-gradient(90deg,var(--accent),var(--accent-2));"></i></div><div class="text-[12px]" style="color:var(--text-3);">'+bytes(u.used)+' terpakai • <strong style="color:var(--text-2);">'+bytes(u.free)+' kosong</strong> ('+u.percent+'%)</div>':"")+(a?'<div class="flex justify-end gap-2">'+a+'</div>':"")+'</div>';}).join("")||'<div class="p-10 text-center text-[13.5px]" style="color:var(--text-3);">Tidak ada perangkat penyimpanan.</div>';
- $$("#storage-device-list [data-mount-uuid]").forEach(b=>b.addEventListener("click",async()=>{const uuid=b.dataset.mountUuid,mountpoint=prompt("Mountpoint di bawah /mnt:","/mnt/nexthira/"+uuid.slice(0,8));if(!mountpoint)return;const persistent=confirm("Mount otomatis setiap restart? Ini menambahkan entri UUID ke /etc/fstab.");try{await api("/api/storage/mount-config",{method:"POST",body:{action:"mount",uuid,mountpoint,persistent}});toast("Disk berhasil di-mount.");await loadStorage();}catch(e){toast(e.message,true);}}));
- $$("#storage-device-list [data-unmount-uuid]").forEach(b=>b.addEventListener("click",async()=>{if(!confirm("Unmount "+b.dataset.unmount+" dan hapus entri fstab Nexthira bila ada?"))return;try{await api("/api/storage/mount-config",{method:"POST",body:{action:"unmount",uuid:b.dataset.unmountUuid,mountpoint:b.dataset.unmount,remove_persistent:true}});toast("Filesystem berhasil di-unmount.");await loadStorage();}catch(e){toast(e.message,true);}}));
+ $$("#storage-device-list [data-mount-uuid]").forEach(b=>b.addEventListener("click",async()=>{const uuid=b.dataset.mountUuid,mountpoint=await dialogPrompt("Mountpoint di bawah /mnt:","/mnt/nexthira/"+uuid.slice(0,8));if(!mountpoint)return;const persistent=await dialogConfirm("Mount otomatis setiap restart? Ini menambahkan entri UUID ke /etc/fstab.");try{await api("/api/storage/mount-config",{method:"POST",body:{action:"mount",uuid,mountpoint,persistent}});toast("Disk berhasil di-mount.");await loadStorage();}catch(e){toast(e.message,true);}}));
+ $$("#storage-device-list [data-unmount-uuid]").forEach(b=>b.addEventListener("click",async()=>{if(!await dialogConfirm("Unmount "+b.dataset.unmount+" dan hapus entri fstab Nexthira bila ada?"))return;try{await api("/api/storage/mount-config",{method:"POST",body:{action:"unmount",uuid:b.dataset.unmountUuid,mountpoint:b.dataset.unmount,remove_persistent:true}});toast("Filesystem berhasil di-unmount.");await loadStorage();}catch(e){toast(e.message,true);}}));
  $$("#storage-device-list [data-smart]").forEach(b=>b.addEventListener("click",()=>loadStorageSmart(b.dataset.smart).catch(e=>toast(e.message,true))));
 }
 function renderServices(services){
@@ -330,7 +419,7 @@ function renderProcesses(processes,target){
 }
 function renderUsers(users){
  $("#user-list").innerHTML=(users||[]).map((u,i)=>{const admin=u.uid===0||(u.groups||[]).includes("sudo"),protectedUser=u.uid===0||u.username==="mallssz",actions=protectedUser?'<span class="pill pill-muted">Dilindungi</span>':'<div class="flex flex-wrap gap-1.5"><button class="btn btn-sm" data-user-action="lock" data-user="'+esc(u.username)+'">Kunci</button><button class="btn btn-sm" data-user-action="unlock" data-user="'+esc(u.username)+'">Buka</button><button class="btn btn-sm btn-danger" data-user-action="delete" data-user="'+esc(u.username)+'">Hapus</button></div>';return '<div class="px-5 py-4 flex flex-wrap justify-between items-center gap-3 text-[13.5px] hover:bg-[var(--surface-2)] transition-colors"><div class="flex items-center gap-3.5 min-w-0"><span class="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-[13px] shrink-0" style="background:'+AVATAR_GRADS[i%AVATAR_GRADS.length]+';box-shadow:inset 0 1px 0 rgba(255,255,255,.35);">'+esc((u.username||"?").slice(0,2).toUpperCase())+'</span><div class="min-w-0"><div class="flex flex-wrap items-center gap-2"><strong>'+esc(u.username)+'</strong><span class="pill '+(admin?"pill-accent":"pill-muted")+'">'+(admin?"Admin":"Biasa")+'</span></div><div class="text-[12px] truncate" style="color:var(--text-3);">UID '+u.uid+' • '+esc(u.home)+' • '+esc(String(u.shell||"").split("/").pop())+'</div></div></div>'+actions+'</div>';}).join("")||'<div class="p-10 text-center text-[13.5px]" style="color:var(--text-3);">Belum ada akun lokal.</div>';
- $$("#user-list [data-user-action]").forEach(b=>b.addEventListener("click",async()=>{const action=b.dataset.userAction,user=b.dataset.user;if(action==="delete"&&!confirm("Hapus akun "+user+" beserta direktori home-nya?"))return;try{await api("/api/users/"+encodeURIComponent(user)+"/"+action,{method:"POST",body:{}});toast("Akun "+user+": "+action+".");await loadUsers();}catch(e){toast(e.message,true);}}));
+ $$("#user-list [data-user-action]").forEach(b=>b.addEventListener("click",async()=>{const action=b.dataset.userAction,user=b.dataset.user;if(action==="delete"&&!await dialogConfirm("Hapus akun "+user+" beserta direktori home-nya?"))return;try{await api("/api/users/"+encodeURIComponent(user)+"/"+action,{method:"POST",body:{}});toast("Akun "+user+": "+action+".");await loadUsers();}catch(e){toast(e.message,true);}}));
 }
 function terminalStatus(connected) {
   $("#terminal-status").innerHTML = "<i></i> " + (connected ? "CONNECTED" : "DISCONNECTED");
@@ -421,8 +510,8 @@ async function loadFiles(path){
 async function fileAction(action,name){
  const path=state.filePath+(state.filePath==="/"?"":"/")+name;
  if(action==="download"){const r=await fetch("/api/files/download?path="+encodeURIComponent(path),{credentials:"same-origin"});if(!r.ok){toast("Download failed.",true);return;}const blob=await r.blob(),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();URL.revokeObjectURL(a.href);return;}
- if(action==="delete"){if(!confirm('Delete "'+name+'"? Folders must be empty.'))return;try{await api("/api/files/delete",{method:"POST",body:{directory:state.filePath,name}});toast("Deleted.");await loadFiles(state.filePath);}catch(e){toast(e.message,true);}return;}
- const next=prompt("New name:",name);if(!next||next===name)return;try{await api("/api/files/rename",{method:"POST",body:{directory:state.filePath,name,new_name:next}});toast("Renamed.");await loadFiles(state.filePath);}catch(e){toast(e.message,true);}
+ if(action==="delete"){if(!await dialogConfirm('Delete "'+name+'"? Folders must be empty.'))return;try{await api("/api/files/delete",{method:"POST",body:{directory:state.filePath,name}});toast("Deleted.");await loadFiles(state.filePath);}catch(e){toast(e.message,true);}return;}
+ const next=await dialogPrompt("New name:",name);if(!next||next===name)return;try{await api("/api/files/rename",{method:"POST",body:{directory:state.filePath,name,new_name:next}});toast("Renamed.");await loadFiles(state.filePath);}catch(e){toast(e.message,true);}
 }
 async function uploadFiles(list){for(const f of Array.from(list||[])){const u="/api/files/upload?directory="+encodeURIComponent(state.filePath)+"&filename="+encodeURIComponent(f.name);const r=await fetch(u,{method:"POST",credentials:"same-origin",headers:{"X-Requested-With":"NexthiraHome","Content-Type":"application/octet-stream"},body:f});let d={};try{d=await r.json();}catch(_){}if(!r.ok)throw new Error(d.detail||"Upload failed.");}toast("Upload complete.");await loadFiles(state.filePath);}
 
@@ -595,7 +684,7 @@ async function databaseRowAction(button) {
   }
   if (button.hasAttribute("data-db-drop")) {
     const name = button.dataset.dbDrop;
-    const confirmation = prompt('Type "' + name + '" to permanently delete this database:');
+    const confirmation = await dialogPrompt('Type "' + name + '" to permanently delete this database:');
     if (confirmation === null) return;
     if (confirmation !== name) { toast("Database name did not match.", true); return; }
     try {
@@ -824,7 +913,7 @@ async function handleInstalledAppClick(event) {
   }
   if (uninstall) {
     const appId = uninstall.dataset.appUninstall;
-    if (!confirm("Uninstall " + appId + "? The container will be removed, but its app data will be kept.")) return;
+    if (!await dialogConfirm("Uninstall " + appId + "? The container will be removed, but its app data will be kept.")) return;
     try {
       await api("/api/apps/" + encodeURIComponent(appId), {method:"DELETE",body:{}});
       toast("Uninstall started. App data has been preserved.");
@@ -850,7 +939,7 @@ function APP_NAME_FOR_ID(appId) {
 
 async function appRuntimeAction() {
   const action = $("#app-runtime-action").dataset.runtimeAction;
-  if (action === "install" && !confirm("Install Docker Engine using the system APT repository? This will download and install the Docker package.")) return;
+  if (action === "install" && !await dialogConfirm("Install Docker Engine using the system APT repository? This will download and install the Docker package.")) return;
   try {
     await api("/api/apps/runtime/" + action, {method:"POST",body:{}});
     toast(action === "install" ? "Docker Engine installation started." : "Docker Engine start requested.");
@@ -877,8 +966,63 @@ async function loadProxmoxData(){
     if(running) actions='<button type="button" class="btn btn-sm" data-proxmox-action="shutdown" data-id="'+esc(guest.connection_id)+'" data-node="'+esc(guest.node)+'" data-type="'+esc(guest.type)+'" data-vmid="'+esc(guest.vmid)+'">Shutdown</button><button type="button" class="btn btn-sm" data-proxmox-action="reboot" data-id="'+esc(guest.connection_id)+'" data-node="'+esc(guest.node)+'" data-type="'+esc(guest.type)+'" data-vmid="'+esc(guest.vmid)+'">Reboot</button><button type="button" class="btn btn-sm btn-danger" data-proxmox-action="stop" data-id="'+esc(guest.connection_id)+'" data-node="'+esc(guest.node)+'" data-type="'+esc(guest.type)+'" data-vmid="'+esc(guest.vmid)+'">Force stop</button>';
     const memory=guest.max_memory?bytes(guest.memory)+" / "+bytes(guest.max_memory):"—";
     const disk=guest.max_disk?bytes(guest.disk)+" / "+bytes(guest.max_disk):"—";
-    return '<div class="px-5 py-4 flex flex-col xl:flex-row xl:items-center gap-3"><div class="flex items-center gap-3 min-w-0 flex-1"><span class="w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0" style="background:'+(guest.type==="lxc"?"var(--ok-soft)":"var(--accent-soft)")+';color:'+(guest.type==="lxc"?"var(--ok)":"var(--accent-text)")+';"><svg class="icon !w-5 !h-5"><use href="#'+(guest.type==="lxc"?"i-box":"i-cpu")+'"/></svg></span><div class="min-w-0"><div class="flex items-center gap-2 flex-wrap"><strong class="text-[14px]">'+esc(guest.name)+'</strong><span class="pill '+statusClass+'">'+esc(statusLabel)+'</span><span class="pill pill-muted">'+(guest.type==="lxc"?"LXC":"VM")+' · '+esc(guest.vmid)+'</span></div><div class="text-[11.5px] mt-1 truncate" style="color:var(--text-3);">'+esc(guest.connection_label)+' · node '+esc(guest.node)+'</div><div class="flex flex-wrap gap-x-3 gap-y-1 mt-1 text-[11.5px] tabular" style="color:var(--text-2);"><span>CPU '+Number(guest.cpu_percent||0).toFixed(1)+'%</span><span>RAM '+esc(memory)+'</span><span>Disk '+esc(disk)+'</span></div></div></div><div class="flex flex-wrap gap-1.5 xl:justify-end">'+actions+'</div></div>';
+    const snapshotButton='<button type="button" class="btn btn-sm" data-proxmox-snapshots="1" data-id="'+esc(guest.connection_id)+'" data-node="'+esc(guest.node)+'" data-type="'+esc(guest.type)+'" data-vmid="'+esc(guest.vmid)+'" data-name="'+esc(guest.name)+'" data-connection-label="'+esc(guest.connection_label)+'">Snapshots</button>';
+    return '<div class="px-5 py-4 flex flex-col xl:flex-row xl:items-center gap-3"><div class="flex items-center gap-3 min-w-0 flex-1"><span class="w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0" style="background:'+(guest.type==="lxc"?"var(--ok-soft)":"var(--accent-soft)")+';color:'+(guest.type==="lxc"?"var(--ok)":"var(--accent-text)")+';"><svg class="icon !w-5 !h-5"><use href="#'+(guest.type==="lxc"?"i-box":"i-cpu")+'"/></svg></span><div class="min-w-0"><div class="flex items-center gap-2 flex-wrap"><strong class="text-[14px]">'+esc(guest.name)+'</strong><span class="pill '+statusClass+'">'+esc(statusLabel)+'</span><span class="pill pill-muted">'+(guest.type==="lxc"?"LXC":"VM")+' · '+esc(guest.vmid)+'</span></div><div class="text-[11.5px] mt-1 truncate" style="color:var(--text-3);">'+esc(guest.connection_label)+' · node '+esc(guest.node)+'</div><div class="flex flex-wrap gap-x-3 gap-y-1 mt-1 text-[11.5px] tabular" style="color:var(--text-2);"><span>CPU '+Number(guest.cpu_percent||0).toFixed(1)+'%</span><span>RAM '+esc(memory)+'</span><span>Disk '+esc(disk)+'</span></div></div></div><div class="flex flex-wrap gap-1.5 xl:justify-end">'+actions+snapshotButton+'</div></div>';
   }).join("")||'<div class="p-5 text-[13px]" style="color:var(--text-3);">'+(connections.length?"Belum ada VM atau LXC yang ditemukan.":"Tambahkan server Proxmox untuk mulai melihat VM dan LXC.")+'</div>';
+}
+
+
+function proxmoxSnapshotPath(target) {
+  return "/api/proxmox/connections/" + encodeURIComponent(target.connectionId) +
+    "/guests/" + encodeURIComponent(target.node) + "/" + encodeURIComponent(target.type) +
+    "/" + encodeURIComponent(target.vmid) + "/snapshots";
+}
+
+function renderProxmoxSnapshots(snapshots) {
+  const list = $("#proxmox-snapshot-list");
+  if (!list) return;
+  if (!snapshots.length) {
+    list.innerHTML = '<div class="p-5 text-[13px]" style="color:var(--text-3);">Belum ada snapshot untuk guest ini.</div>';
+    return;
+  }
+  list.innerHTML = snapshots.map(snapshot => {
+    const created = snapshot.snaptime ? new Date(snapshot.snaptime * 1000).toLocaleString("id-ID") : "Waktu tidak tersedia";
+    return '<div class="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b" style="border-color:var(--line-soft);">' +
+      '<div class="min-w-0 flex-1"><div class="flex items-center gap-2 flex-wrap"><strong class="text-[13px]">' + esc(snapshot.name) + '</strong>' +
+      (snapshot.vmstate ? '<span class="pill pill-muted">RAM tersimpan</span>' : '') + '</div>' +
+      '<p class="text-[12px] mt-1" style="color:var(--text-2);">' + esc(snapshot.description || "Tanpa deskripsi") + '</p>' +
+      '<p class="text-[11px] mt-1" style="color:var(--text-3);">' + esc(created) + (snapshot.parent ? " · parent " + esc(snapshot.parent) : "") + '</p></div>' +
+      '<div class="flex gap-1.5 shrink-0"><button type="button" class="btn btn-sm" data-proxmox-snapshot-action="rollback" data-snapshot-name="' + esc(snapshot.name) + '">Pulihkan</button>' +
+      '<button type="button" class="btn btn-sm btn-danger" data-proxmox-snapshot-action="delete" data-snapshot-name="' + esc(snapshot.name) + '">Hapus</button></div></div>';
+  }).join("");
+}
+
+async function loadProxmoxSnapshots() {
+  const target = state.proxmoxSnapshotTarget;
+  if (!target) return;
+  const list = $("#proxmox-snapshot-list");
+  list.innerHTML = '<div class="p-5 text-[13px]" style="color:var(--text-3);">Memuat snapshot…</div>';
+  const data = await api(proxmoxSnapshotPath(target));
+  renderProxmoxSnapshots(data.snapshots || []);
+}
+
+function openProxmoxSnapshots(target) {
+  state.proxmoxSnapshotTarget = target;
+  $("#proxmox-snapshot-guest").textContent = target.name + " · " + target.type.toUpperCase() + " " + target.vmid;
+  $("#proxmox-snapshot-description").textContent = target.connectionLabel + " · node " + target.node;
+  $("#proxmox-snapshot-modal").classList.remove("hidden");
+  $("#proxmox-snapshot-modal").classList.add("flex");
+  $("#proxmox-snapshot-name").value = "";
+  $("#proxmox-snapshot-note").value = "";
+  loadProxmoxSnapshots().catch(error => {
+    $("#proxmox-snapshot-list").innerHTML = '<div class="p-5 text-[13px]" style="color:var(--bad);">' + esc(error.message) + '</div>';
+  });
+}
+
+function closeProxmoxSnapshots() {
+  $("#proxmox-snapshot-modal").classList.add("hidden");
+  $("#proxmox-snapshot-modal").classList.remove("flex");
+  state.proxmoxSnapshotTarget = null;
 }
 
 function proxmoxMonitorPath(samples, key) {
@@ -976,7 +1120,7 @@ async function scanLanDevices(){
 
 async function wakeLanDevice(mac,cidr){
   if(!cidr||!mac)return;
-  if(!confirm("Kirim Wake-on-LAN ke perangkat "+mac+" pada subnet "+cidr+"?"))return;
+  if(!await dialogConfirm("Kirim Wake-on-LAN ke perangkat "+mac+" pada subnet "+cidr+"?"))return;
   try{
     const result=await api("/api/network/lan/wake-on-lan",{method:"POST",body:{mac,cidr}});
     toast("Magic Packet terkirim ke "+result.mac+" melalui "+result.broadcast+".");
@@ -1028,7 +1172,7 @@ async function navigate(page, options) {
 window.showPage = page => navigate(page);
 async function power(action) {
   const verb = action === "reboot" ? "restart" : "shut down";
-  if (!confirm("Are you sure you want to " + verb + " the server?")) return;
+  if (!await dialogConfirm("Are you sure you want to " + verb + " the server?")) return;
   try { await api("/api/system/power/" + action, {method:"POST",body:{}}); toast("Server " + verb + " requested.", true); }
   catch(e) { toast(e.message, true); }
 }
@@ -1042,7 +1186,7 @@ async function pollUpdate() {
   } catch(e) { $("#update-output").textContent = e.message; }
 }
 async function startUpdate() {
-  if (!confirm("Run apt-get update and upgrade all installed packages? This can take a while.")) return;
+  if (!await dialogConfirm("Run apt-get update and upgrade all installed packages? This can take a while.")) return;
   $("#run-update").disabled = true;
   try { await api("/api/system/update", {method:"POST",body:{}}); toast("Package update started."); await pollUpdate(); }
   catch(e) { toast(e.message, true); $("#run-update").disabled = false; }
@@ -1155,7 +1299,7 @@ $("#db-remote-form").addEventListener("submit", async event => {
   const engine = $("#db-remote-engine").value;
   const enabled = $("#db-remote-enabled").checked;
   const cidr = $("#db-remote-cidr").value.trim();
-  if (enabled && !confirm("Enable the database listener for remote connections? The OS firewall will not be changed. Keep the port restricted to a trusted LAN or VPN.")) return;
+  if (enabled && !await dialogConfirm("Enable the database listener for remote connections? The OS firewall will not be changed. Keep the port restricted to a trusted LAN or VPN.")) return;
   try {
     await api("/api/databases/remote", {method:"POST",body:{engine:engine,enabled:enabled,cidr:cidr,port:Number($("#db-remote-port").value)}});
     toast(enabled ? "Remote listener configuration applied." : "Remote listener disabled.");
@@ -1193,18 +1337,18 @@ $("#db-user-list").addEventListener("click", async event => {
   const host = button.dataset.dbHost || "localhost";
   try {
     if (button.hasAttribute("data-db-user-delete")) {
-      if (!confirm("Delete database account " + username + (engine === "mariadb" ? "@" + host : "") + "? PostgreSQL refuses to drop roles that still own objects.")) return;
+      if (!await dialogConfirm("Delete database account " + username + (engine === "mariadb" ? "@" + host : "") + "? PostgreSQL refuses to drop roles that still own objects.")) return;
       await api("/api/databases/users/drop", {method:"POST",body:{engine:engine,username:username,host:host}});
       toast("Database user deleted.");
     } else if (button.hasAttribute("data-db-user-reset")) {
-      const password = prompt("Enter a new password (minimum 12 characters) for " + username + ":");
+      const password = await dialogPrompt("Enter a new password (minimum 12 characters) for " + username + ":", "", {inputType:"password"});
       if (password === null) return;
       await api("/api/databases/users/password", {method:"POST",body:{engine:engine,username:username,host:host,password:password}});
       toast("Database password updated.");
     } else {
-      const database = prompt("Database name to grant access to:");
+      const database = await dialogPrompt("Database name to grant access to:");
       if (!database) return;
-      const privilege = prompt("Privilege: read-only, read-write, or admin", "read-write");
+      const privilege = await dialogPrompt("Privilege: read-only, read-write, or admin", "read-write");
       if (!privilege) return;
       await api("/api/databases/users/privileges", {method:"POST",body:{engine:engine,username:username,host:host,database:database.trim(),privilege:privilege.trim()}});
       toast("Privileges updated for " + username + ".");
@@ -1220,9 +1364,9 @@ $("#db-backup-list").addEventListener("click", async event => {
     const filename = restore.dataset.dbRestore;
     const engine = restore.dataset.dbEngine;
     const fallback = restore.dataset.dbName;
-    const target = prompt("Restore this backup into which existing database?", fallback);
+    const target = await dialogPrompt("Restore this backup into which existing database?", fallback);
     if (!target) return;
-    const confirmation = prompt('This can overwrite objects in "' + target + '". Type the exact database name to continue:');
+    const confirmation = await dialogPrompt('This can overwrite objects in "' + target + '". Type the exact database name to continue:');
     if (confirmation === null) return;
     try {
       await api("/api/databases/restore", {method:"POST",body:{engine:engine,filename:filename,database:target.trim(),confirmation:confirmation}});
@@ -1258,7 +1402,7 @@ $("#proxmox-connection-list").addEventListener("click",async event=>{
   const button=event.target.closest("[data-proxmox-remove]");
   if(!button)return;
   const id=button.dataset.proxmoxRemove;
-  if(!confirm("Hapus koneksi Proxmox ini dari NexthiraHome?"))return;
+  if(!await dialogConfirm("Hapus koneksi Proxmox ini dari NexthiraHome?"))return;
   button.disabled=true;
   try{
     await api("/api/proxmox/connections/"+encodeURIComponent(id),{method:"DELETE",body:{}});
@@ -1267,11 +1411,23 @@ $("#proxmox-connection-list").addEventListener("click",async event=>{
   }catch(error){toast(error.message,true);button.disabled=false;}
 });
 $("#proxmox-guest-list").addEventListener("click",async event=>{
+  const snapshotButton=event.target.closest("[data-proxmox-snapshots]");
+  if(snapshotButton){
+    openProxmoxSnapshots({
+      connectionId:snapshotButton.dataset.id,
+      node:snapshotButton.dataset.node,
+      type:snapshotButton.dataset.type,
+      vmid:snapshotButton.dataset.vmid,
+      name:snapshotButton.dataset.name,
+      connectionLabel:snapshotButton.dataset.connectionLabel
+    });
+    return;
+  }
   const button=event.target.closest("[data-proxmox-action]");
   if(!button)return;
   const action=button.dataset.proxmoxAction;
   const verb=action==="start"?"menyalakan":action==="shutdown"?"shutdown":action==="reboot"?"reboot":"force stop";
-  if(!confirm("Jalankan "+verb+" pada "+button.dataset.type.toUpperCase()+" "+button.dataset.vmid+"?"))return;
+  if(!await dialogConfirm("Jalankan "+verb+" pada "+button.dataset.type.toUpperCase()+" "+button.dataset.vmid+"?"))return;
   button.disabled=true;
   const path="/api/proxmox/connections/"+encodeURIComponent(button.dataset.id)+"/guests/"+encodeURIComponent(button.dataset.node)+"/"+encodeURIComponent(button.dataset.type)+"/"+encodeURIComponent(button.dataset.vmid)+"/action";
   try{
@@ -1280,6 +1436,62 @@ $("#proxmox-guest-list").addEventListener("click",async event=>{
     await loadProxmoxData();
   }catch(error){toast(error.message,true);button.disabled=false;}
 });
+
+$("#proxmox-snapshot-close").addEventListener("click", closeProxmoxSnapshots);
+$("#proxmox-snapshot-modal").addEventListener("click", event => {
+  if (event.target === $("#proxmox-snapshot-modal")) closeProxmoxSnapshots();
+});
+$("#proxmox-snapshot-refresh").addEventListener("click", () => loadProxmoxSnapshots().catch(error => toast(error.message,true)));
+$("#proxmox-snapshot-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const target=state.proxmoxSnapshotTarget;
+  if(!target)return;
+  const button=event.currentTarget.querySelector('button[type="submit"]');
+  const snapname=$("#proxmox-snapshot-name").value.trim();
+  const description=$("#proxmox-snapshot-note").value.trim();
+  if(!/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,39}$/.test(snapname)||snapname.toLowerCase()==="current"){
+    toast("Nama snapshot harus 1–40 karakter: huruf, angka, titik, strip, atau underscore.",true);
+    return;
+  }
+  button.disabled=true;
+  try{
+    await api(proxmoxSnapshotPath(target),{method:"POST",body:{snapname,description}});
+    toast("Permintaan pembuatan snapshot dikirim ke Proxmox.");
+    $("#proxmox-snapshot-name").value="";
+    $("#proxmox-snapshot-note").value="";
+    await loadProxmoxSnapshots();
+  }catch(error){toast(error.message,true);}
+  finally{button.disabled=false;}
+});
+$("#proxmox-snapshot-list").addEventListener("click",async event=>{
+  const button=event.target.closest("[data-proxmox-snapshot-action]");
+  if(!button||!state.proxmoxSnapshotTarget)return;
+  const target=state.proxmoxSnapshotTarget;
+  const action=button.dataset.proxmoxSnapshotAction;
+  const snapname=button.dataset.snapshotName;
+  if(action==="rollback"){
+    const confirmed=await dialogConfirm(
+      "Pulihkan "+target.name+" ke snapshot '"+snapname+"'? Perubahan data setelah snapshot ini dapat hilang.",
+      {title:"Pulihkan snapshot",confirmLabel:"Pulihkan",danger:true}
+    );
+    if(!confirmed)return;
+  }else if(action==="delete"){
+    const confirmed=await dialogConfirm(
+      "Hapus snapshot '"+snapname+"' dari "+target.name+"? Titik pemulihan ini tidak dapat digunakan lagi.",
+      {title:"Hapus snapshot",confirmLabel:"Hapus snapshot",danger:true}
+    );
+    if(!confirmed)return;
+  }else return;
+  button.disabled=true;
+  const path=proxmoxSnapshotPath(target)+"/"+encodeURIComponent(snapname)+(action==="rollback"?"/rollback":"");
+  try{
+    await api(path,{method:action==="delete"?"DELETE":"POST",body:{}});
+    toast(action==="delete"?"Permintaan penghapusan snapshot dikirim.":"Permintaan rollback snapshot dikirim.");
+    await loadProxmoxSnapshots();
+    await loadProxmoxData();
+  }catch(error){toast(error.message,true);button.disabled=false;}
+});
+
 $("#pve-monitor-refresh").addEventListener("click", () => loadProxmoxMonitoring().catch(error => toast(error.message,true)));
 $("#pve-monitor-timeframe").addEventListener("change", () => loadProxmoxMonitoring().catch(error => toast(error.message,true)));
 $("#pve-monitor-node").addEventListener("change", () => { if(state.proxmoxMonitoring) renderProxmoxMonitoring(state.proxmoxMonitoring); });
@@ -1325,7 +1537,7 @@ $("#system-restore-form").addEventListener("submit", async event => {
   event.preventDefault();
   const filename=$("#system-restore-file").value, confirmation=$("#system-restore-confirmation").value.trim(), destination=$("#system-restore-destination").value.trim();
   if (!filename || confirmation !== filename) { toast("Backup filename confirmation does not match.",true); return; }
-  if (!confirm("Restore archive into " + destination + "? Existing files will not be overwritten.")) return;
+  if (!await dialogConfirm("Restore archive into " + destination + "? Existing files will not be overwritten.")) return;
   try {
     const result=await api("/api/backups/system/restore",{method:"POST",body:{filename:filename,destination:destination,confirmation:confirmation}});
     toast("Restore completed. " + result.restored_files + " files restored."); $("#system-restore-confirmation").value="";
@@ -1340,7 +1552,7 @@ $("#system-backup-list").addEventListener("click", async event => {
 $("#backup-schedule-list").addEventListener("click", async event => {
   const button=event.target.closest("[data-backup-schedule-delete]");
   if (!button) return;
-  if (!confirm("Remove this scheduled backup? Existing archives will be kept.")) return;
+  if (!await dialogConfirm("Remove this scheduled backup? Existing archives will be kept.")) return;
   try {
     await api("/api/backups/system/schedules/" + encodeURIComponent(button.dataset.backupScheduleDelete),{method:"DELETE",body:{}});
     toast("Schedule removed."); await loadSystemBackups();
@@ -1399,6 +1611,6 @@ setInterval(() => { if (state.page === "monitoring" && !$("#app-view").classList
 $("#file-refresh").addEventListener("click",()=>loadFiles(state.filePath).catch(e=>toast(e.message,true)));
 $("#file-go").addEventListener("click",()=>loadFiles($("#file-path-input").value).catch(e=>toast(e.message,true)));
 $("#file-path-input").addEventListener("keydown",e=>{if(e.key==="Enter")$("#file-go").click();});
-$("#file-new-folder").addEventListener("click",async()=>{const name=prompt("Folder name:");if(!name)return;try{await api("/api/files/mkdir",{method:"POST",body:{directory:state.filePath,name}});toast("Folder created.");await loadFiles(state.filePath);}catch(e){toast(e.message,true);}});
+$("#file-new-folder").addEventListener("click",async()=>{const name=await dialogPrompt("Folder name:");if(!name)return;try{await api("/api/files/mkdir",{method:"POST",body:{directory:state.filePath,name}});toast("Folder created.");await loadFiles(state.filePath);}catch(e){toast(e.message,true);}});
 $("#file-upload").addEventListener("click",()=>$("#file-upload-input").click());
 $("#file-upload-input").addEventListener("change",async e=>{try{await uploadFiles(e.target.files);}catch(err){toast(err.message,true);}finally{e.target.value="";}});
