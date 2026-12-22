@@ -643,6 +643,7 @@ async function saveAIConfig(event) {
     $("#ai-api-key-hint").textContent = config.api_key_configured ? "API key tersimpan di server. Kosongkan untuk mempertahankannya." : "Tanpa API key.";
     $("#ai-status").textContent = config.configured ? "Provider tersimpan" : "Belum dikonfigurasi";
     $("#ai-status").className = "pill " + (config.configured ? "pill-ok" : "pill-warn");
+    await loadAIGateway();
     toast("Konfigurasi AI tersimpan.");
   } catch(error) { toast(error.message,true); }
   finally { button.disabled = false; }
