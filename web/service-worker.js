@@ -3,6 +3,7 @@ const SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
   "/assets/app-icon.svg",
+  "/assets/app-icon-192.png",
   "/assets/feature-components.css?v=20261222-file-editor-ai-1",
   "/assets/app.js?v=20261222-gateway-agent-pwa-1"
 ];
