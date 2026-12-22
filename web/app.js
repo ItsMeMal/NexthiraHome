@@ -351,18 +351,19 @@ function renderOverviewPower(data){
  if(!data||data.available!==true||!readings.length){
   status.className="pill pill-muted !py-0.5 !px-2 !text-[10px]";
   status.textContent="Sensor tidak tersedia";
-  meta.textContent="Perangkat tidak menyediakan data daya yang bisa dibaca.";
+  meta.textContent="Sensor aktual tidak ditemukan. Mode estimasi bisa diatur di Monitoring.";
   watts.textContent="—";
   today.textContent="—";
   month.textContent="—";
   return;
  }
  const reading=readings[0];
- status.className="pill pill-ok !py-0.5 !px-2 !text-[10px]";
- status.textContent=readings.length+" sensor";
+ const estimated=data.mode==="estimated";
+ status.className=(estimated?"pill pill-warn":"pill pill-ok")+" !py-0.5 !px-2 !text-[10px]";
+ status.textContent=estimated?"Estimasi":readings.length+" sensor";
  const label=typeof reading.label==="string"&&reading.label.trim()?reading.label.trim():"Sensor daya";
  const scope=typeof reading.scope==="string"&&reading.scope.trim()?reading.scope.trim():"Cakupan sensor tidak diketahui";
- meta.textContent=label+" · "+scope+(readings.length>1?" · sensor lain tersedia di Monitoring":"");
+ meta.textContent=(estimated?"Perkiraan software · ":"")+label+" · "+scope;
  const current=reading.watts==null?null:Number(reading.watts);
  watts.textContent=current!==null&&Number.isFinite(current)&&current>=0?current.toFixed(2)+" W":"Menunggu sampel";
  today.textContent=formatEnergy(reading.today_kwh);
@@ -986,16 +987,27 @@ function powerDisplayText(value,fallback){
 function renderPowerMonitoring(data){
  const readings=data&&Array.isArray(data.readings)?data.readings.filter(item=>item&&typeof item==="object"):[];
  const status=$("#power-monitor-status"),grid=$("#power-monitor-grid"),note=$("#power-monitor-note");
+ const config=data&&data.estimate_config&&typeof data.estimate_config==="object"?data.estimate_config:{};
+ const enabled=$("#power-estimate-enabled"),idleInput=$("#power-estimate-idle"),peakInput=$("#power-estimate-peak"),formStatus=$("#power-estimate-form-status");
+ if(enabled)enabled.checked=config.enabled===true;
+ if(idleInput)idleInput.value=config.idle_watts==null?"":String(config.idle_watts);
+ if(peakInput)peakInput.value=config.peak_watts==null?"":String(config.peak_watts);
+ if(formStatus){
+  formStatus.textContent=config.enabled&&config.configured?"Profil tersimpan · estimasi aktif sebagai fallback":config.configured?"Profil tersimpan · mode estimasi nonaktif":"Profil belum diatur.";
+ }
  if(!data||data.available!==true||!readings.length){
   status.className="pill pill-muted";
   status.textContent="Sensor tidak tersedia";
-  grid.innerHTML='<div class="rounded-2xl p-4 text-[13px] md:col-span-2 xl:col-span-3" style="background:var(--surface-2);color:var(--text-2);">Tidak ada sensor daya yang bisa dibaca di perangkat ini.</div>';
-  note.textContent="Nilai Watt dan kWh hanya ditampilkan jika tersedia dari sensor perangkat.";
+  grid.innerHTML='<div class="rounded-2xl p-4 text-[13px] md:col-span-2 xl:col-span-3" style="background:var(--surface-2);color:var(--text-2);">Tidak ada sensor daya aktual yang bisa dibaca. Atur profil di bawah untuk memakai estimasi software.</div>';
+  note.textContent="Mode estimasi tidak aktif sampai profil daya idle dan maksimum diatur serta diaktifkan.";
   return;
  }
- status.className="pill pill-ok";
- status.textContent=readings.length+" sensor terdeteksi";
- note.textContent=powerDisplayText(data.message,"Setiap sensor ditampilkan terpisah. Cakupan pengukuran mengikuti sensor dan driver.");
+ const estimated=data.mode==="estimated";
+ status.className=estimated?"pill pill-warn":"pill pill-ok";
+ status.textContent=estimated?"Estimasi software aktif":readings.length+" sensor terdeteksi";
+ note.textContent=estimated
+  ?powerDisplayText(data.message,"Nilai ini merupakan estimasi dari beban CPU dan profil daya perangkat, bukan pengukuran langsung.")
+  :powerDisplayText(data.message,"Pembacaan sensor aktual. Cakupan pengukuran mengikuti sensor dan driver.");
  grid.innerHTML=readings.map(reading=>{
   const current=reading.watts==null?null:Number(reading.watts);
   const watts=current!==null&&Number.isFinite(current)&&current>=0?current.toFixed(2)+" W":"Menunggu sampel";
@@ -1806,6 +1818,33 @@ $("#backup-schedule-list").addEventListener("click", async event => {
 });
 $("#monitor-refresh").addEventListener("click", () => loadMonitoring().catch(error => toast(error.message,true)));
 $("#monitor-hours").addEventListener("change", () => loadMonitoring().catch(error => toast(error.message,true)));
+$("#power-estimate-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const enabled=$("#power-estimate-enabled").checked;
+  const idleRaw=$("#power-estimate-idle").value.trim();
+  const peakRaw=$("#power-estimate-peak").value.trim();
+  const idle=idleRaw===""?null:Number(idleRaw);
+  const peak=peakRaw===""?null:Number(peakRaw);
+  if(enabled&&(!Number.isFinite(idle)||!Number.isFinite(peak)||idle<0||peak<=idle||peak>5000)){
+    toast("Isi daya idle dan daya maksimum yang valid. Daya maksimum harus lebih besar.",true);
+    return;
+  }
+  const button=$("#power-estimate-save"),status=$("#power-estimate-form-status");
+  button.disabled=true;
+  status.textContent="Menyimpan profil…";
+  try{
+    await api("/api/power/estimate",{method:"POST",body:{enabled,idle_watts:idle,peak_watts:peak}});
+    await loadMonitoring();
+    await refreshAll();
+    toast(enabled?"Mode estimasi disimpan dan aktif sebagai fallback.":"Mode estimasi dinonaktifkan.");
+  }catch(error){
+    status.textContent=error.message;
+    toast(error.message,true);
+  }finally{
+    button.disabled=false;
+  }
+});
+
 $("#monitor-threshold-form").addEventListener("submit", async event => {
   event.preventDefault();
   const thresholds={cpu:Number($("#threshold-cpu").value),memory:Number($("#threshold-memory").value),disk:Number($("#threshold-disk").value),temperature:Number($("#threshold-temperature").value)};
