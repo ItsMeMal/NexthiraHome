@@ -1003,19 +1003,22 @@ function renderPowerMonitoring(data){
  if(autoName&&autoProfile)autoName.textContent=String(autoProfile.name||"Profil perangkat otomatis");
  if(autoSummary&&autoProfile){
   const idle=Number(autoProfile.idle_watts),active=Number(autoProfile.peak_watts);
-  autoSummary.textContent="Preset "+String(autoProfile.hardware_match||autoProfile.name||"perangkat terdeteksi")+
+  const sensorPrefix=data&&data.mode==="measured"?"Sensor aktual sedang dipakai; preset ini hanya cadangan. ":"";
+  autoSummary.textContent=sensorPrefix+"Preset "+String(autoProfile.hardware_match||autoProfile.name||"perangkat terdeteksi")+
    ": sekitar "+(Number.isFinite(idle)?idle.toFixed(1):"—")+" W saat idle dan "+(Number.isFinite(active)?active.toFixed(1):"—")+
    " W sebagai referensi beban ringan. Ini kisaran acuan, bukan batas maksimum pasti.";
  }
  if(confidence)confidence.textContent=autoProfile&&autoProfile.confidence==="low"?"Referensi · akurasi rendah":"Profil terdeteksi";
  if(formStatus){
-  formStatus.textContent=config.enabled&&config.configured
-   ?"Profil manual aktif · menggantikan preset otomatis"
-   :autoProfile
-    ?"Profil otomatis akan dipakai. Tidak perlu mengisi angka manual."
-    :config.configured
-     ?"Profil manual tersimpan tetapi nonaktif."
-     :"Perangkat belum punya preset otomatis. Kalibrasi manual hanya opsional.";
+  formStatus.textContent=data&&data.mode==="measured"
+   ?"Sensor aktual menjadi sumber utama. Estimasi hanya cadangan."
+   :config.enabled&&config.configured
+    ?"Profil manual aktif · menggantikan preset otomatis"
+    :autoProfile
+     ?"Profil otomatis akan dipakai. Tidak perlu mengisi angka manual."
+     :config.configured
+      ?"Profil manual tersimpan tetapi nonaktif."
+      :"Perangkat belum punya preset otomatis. Kalibrasi manual hanya opsional.";
  }
  if(!data||data.available!==true||!readings.length){
   status.className="pill pill-muted";
