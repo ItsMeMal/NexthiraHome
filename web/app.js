@@ -950,8 +950,41 @@ function monitorPath(samples, key) {
     return (index ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
   }).join(" ");
 }
+function renderPowerMonitoring(data){
+ const readings=data&&Array.isArray(data.readings)?data.readings:[];
+ const status=$("#power-monitor-status"),grid=$("#power-monitor-grid"),note=$("#power-monitor-note");
+ if(!data||data.available!==true||!readings.length){
+  status.className="pill pill-muted";
+  status.textContent="Sensor tidak tersedia";
+  grid.innerHTML='<div class="rounded-2xl p-4 text-[13px] md:col-span-2 xl:col-span-3" style="background:var(--surface-2);color:var(--text-2);">'+esc(data&&data.message?data.message:"Sumber pembacaan daya tidak dapat diakses.")+'</div>';
+  note.textContent="NexthiraHome tidak membuat estimasi Watt ketika perangkat tidak menyediakan sensor daya yang dapat dibaca.";
+  return;
+ }
+ status.className="pill pill-ok";
+ status.textContent=readings.length+" sensor terdeteksi";
+ note.textContent=data.message||"Setiap sensor ditampilkan terpisah. Cakupan pengukuran mengikuti sensor dan driver.";
+ grid.innerHTML=readings.map(reading=>{
+  const watts=reading.watts==null?"Menunggu sampel":Number(reading.watts).toFixed(2)+" W";
+  const energy=Number(reading.energy_kwh||0).toFixed(4)+" kWh";
+  const today=Number(reading.today_kwh||0).toFixed(4)+" kWh";
+  const month=Number(reading.month_kwh||0).toFixed(4)+" kWh";
+  return '<div class="rounded-2xl p-4 border space-y-3" style="border-color:var(--line-soft);background:var(--surface-2);">'+
+   '<div class="min-w-0"><div class="font-semibold text-[13px] truncate">'+esc(reading.label)+'</div><div class="text-[11px] mt-1" style="color:var(--text-3);">'+esc(reading.provider)+' · '+esc(reading.scope)+'</div></div>'+
+   '<div><div class="text-[11px]" style="color:var(--text-3);">Daya saat ini</div><div class="text-[25px] font-extrabold tabular mt-0.5">'+watts+'</div></div>'+
+   '<div class="grid grid-cols-2 gap-3 text-[12px]">'+
+    '<div><div style="color:var(--text-3);">Hari ini</div><strong class="tabular">'+today+'</strong></div>'+
+    '<div><div style="color:var(--text-3);">Bulan ini</div><strong class="tabular">'+month+'</strong></div>'+
+    '<div class="col-span-2"><div style="color:var(--text-3);">Terpantau sejak NexthiraHome merekam</div><strong class="tabular">'+energy+'</strong></div>'+
+   '</div></div>';
+ }).join("");
+}
 async function loadMonitoring(){
- const d=await api("/api/monitoring?hours="+Number($("#monitor-hours").value||24)),samples=d.samples||[],last=samples[samples.length-1]||{},names={cpu:"CPU",memory:"RAM",disk:"Disk",temperature:"Suhu"},colors={cpu:"var(--accent-text)",memory:"#0EA5E9",disk:"#F59E0B",temperature:"#22C55E"};
+ const [d,power]=await Promise.all([
+  api("/api/monitoring?hours="+Number($("#monitor-hours").value||24)),
+  api("/api/power").catch(error=>({available:false,message:error.message,readings:[]})),
+ ]);
+ const samples=d.samples||[],last=samples[samples.length-1]||{},names={cpu:"CPU",memory:"RAM",disk:"Disk",temperature:"Suhu"},colors={cpu:"var(--accent-text)",memory:"#0EA5E9",disk:"#F59E0B",temperature:"#22C55E"};
+ renderPowerMonitoring(power);
  $("#monitor-stat-grid").innerHTML=["cpu","memory","disk","temperature"].map(m=>'<div class="card card-hover p-4 sm:p-5"><div class="text-[12.5px] font-medium" style="color:var(--text-3);">'+names[m]+'</div><div class="text-[28px] font-extrabold mt-1 tabular" style="color:'+colors[m]+';">'+(last[m]==null?"—":Number(last[m]).toFixed(1)+(m==="temperature"?"°C":"%"))+'</div></div>').join("");
  const cpu=monitorPath(samples,"cpu"),mem=monitorPath(samples,"memory"),disk=monitorPath(samples,"disk");$("#monitor-chart").innerHTML='<path class="grid-line" d="M25 16H875 M25 96H875 M25 176H875"/><path class="cpu-line" d="'+cpu+'"/><path class="memory-line" d="'+mem+'"/><path class="disk-line" d="'+disk+'"/>'+(samples.length?"":'<text x="25" y="35" fill="#9aa8ca">Belum ada sampel. Monitor mencatat setiap 30 detik.</text>');
  const t=d.thresholds||{};["cpu","memory","disk","temperature"].forEach(m=>$("#threshold-"+m).value=t[m]==null?"":t[m]);const alerts=d.alerts||[];$("#monitor-alert-count").textContent=alerts.length+" CATATAN";
