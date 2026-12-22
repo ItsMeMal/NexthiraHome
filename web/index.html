@@ -1028,6 +1028,35 @@
           </div>
         </div>
 
+        <!-- Ringkasan pemakaian listrik -->
+        <div class="card px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="w-9 h-9 rounded-[13px] flex items-center justify-center shrink-0" style="background:var(--accent-soft);color:var(--accent-text);">
+              <svg class="icon !w-4.5 !h-4.5"><use href="#i-power"/></svg>
+            </span>
+            <div class="min-w-0">
+              <h2 class="text-[13px] font-semibold">Pemakaian listrik</h2>
+              <p id="overview-power-meta" class="text-[11.5px] mt-0.5 truncate" style="color:var(--text-3);" role="status" aria-live="polite">Memeriksa sensor daya…</p>
+              <span id="overview-power-status" class="sr-only">Memeriksa sensor</span>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-3 sm:gap-5">
+            <div class="min-w-0">
+              <div class="text-[10.5px]" style="color:var(--text-3);">Daya</div>
+              <strong id="overview-power-watts" class="text-[13px] font-bold tabular">—</strong>
+            </div>
+            <div class="min-w-0">
+              <div class="text-[10.5px]" style="color:var(--text-3);">Hari ini</div>
+              <strong id="overview-power-today" class="text-[13px] font-bold tabular">—</strong>
+            </div>
+            <div class="min-w-0">
+              <div class="text-[10.5px]" style="color:var(--text-3);">Bulan ini</div>
+              <strong id="overview-power-month" class="text-[13px] font-bold tabular">—</strong>
+            </div>
+          </div>
+          <button type="button" data-go="monitoring" class="btn btn-sm shrink-0">Detail</button>
+        </div>
+
         <!-- Aplikasi Kamu (Ikon Squircle Gradien ala macOS/CasaOS) -->
         <div class="space-y-3.5 stagger-3">
           <div class="flex items-center justify-between px-1">
@@ -2101,7 +2130,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/markdown/markdown.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/searchcursor.min.js"></script>
-  <script src="/assets/app.js?v=20261222-power-monitoring-1"></script>
+  <script src="/assets/app.js?v=20261222-overview-power-summary-1"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
