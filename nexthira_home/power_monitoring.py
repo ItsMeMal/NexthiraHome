@@ -13,6 +13,23 @@ from typing import Any, Callable
 
 POWER_CAP_ROOT = Path(os.environ.get("NEXTHIRA_POWERCAP_ROOT", "/sys/class/powercap"))
 HWMON_ROOT = Path(os.environ.get("NEXTHIRA_HWMON_ROOT", "/sys/class/hwmon"))
+DEVICE_TREE_ROOT = Path(os.environ.get("NEXTHIRA_DEVICE_TREE_ROOT", "/proc/device-tree"))
+CPUINFO_FILE = Path(os.environ.get("NEXTHIRA_CPUINFO_FILE", "/proc/cpuinfo"))
+
+# Reference profile for the FiberHome HG680P / Amlogic S905X class.
+# It is a lightweight-use estimate, not a guaranteed maximum or an electrical measurement.
+AUTO_POWER_PROFILES = {
+    "amlogic-s905x-reference": {
+        "name": "HG680P / Amlogic S905X",
+        "idle_watts": 2.5,
+        "peak_watts": 5.0,
+        "confidence": "low",
+        "note": (
+            "Preset referensi S905X: sekitar 2–3 W saat idle dan mendekati 5 W "
+            "pada beban layanan ringan. Varian board, adaptor, dan periferal dapat mengubah hasil."
+        ),
+    }
+}
 _DEFAULT_DB = (
     Path("/var/lib/nexthira-home/power.sqlite3")
     if hasattr(os, "geteuid") and os.geteuid() == 0
@@ -41,6 +58,26 @@ def _read_number(path: Path) -> float | None:
         return number if number >= 0 else None
     except ValueError:
         return None
+
+
+def detect_auto_power_profile() -> dict[str, Any] | None:
+    """Return a conservative built-in reference profile for explicitly identified hardware."""
+    identity_parts = [
+        _read_text(DEVICE_TREE_ROOT / "model") or "",
+        _read_text(DEVICE_TREE_ROOT / "compatible") or "",
+        _read_text(CPUINFO_FILE) or "",
+    ]
+    identity = " ".join(identity_parts).replace("\\x00", " ").lower()
+
+    if any(token in identity for token in ("hg680p", "s905x", "gxl_p212")):
+        profile = dict(AUTO_POWER_PROFILES["amlogic-s905x-reference"])
+        profile.update({
+            "id": "amlogic-s905x-reference",
+            "source": "automatic",
+            "hardware_match": "HG680P" if "hg680p" in identity else "Amlogic S905X / GXL-P212",
+        })
+        return profile
+    return None
 
 
 def discover_power_sources() -> list[dict[str, Any]]:
@@ -180,6 +217,21 @@ def get_estimate_config() -> dict[str, Any]:
         db.close()
 
 
+def resolve_estimate_profile(config: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    current = config if config is not None else get_estimate_config()
+    if current.get("enabled") is True and current.get("configured") is True:
+        return {
+            "id": "manual-power-profile",
+            "name": "Profil daya manual",
+            "idle_watts": float(current["idle_watts"]),
+            "peak_watts": float(current["peak_watts"]),
+            "confidence": "user-configured",
+            "source": "manual",
+            "note": "Estimasi memakai profil daya manual yang disimpan pada perangkat ini.",
+        }
+    return detect_auto_power_profile()
+
+
 def save_estimate_config(enabled: Any, idle_watts: Any, peak_watts: Any) -> dict[str, Any]:
     if not isinstance(enabled, bool):
         raise ValueError("Status mode estimasi harus berupa boolean.")
@@ -230,8 +282,8 @@ def save_estimate_config(enabled: Any, idle_watts: Any, peak_watts: Any) -> dict
 
 def record_estimated_power_sample(now: float | None = None, cpu_percent: float | None = None) -> int:
     timestamp = float(time.time() if now is None else now)
-    config = get_estimate_config()
-    if not config["enabled"] or not config["configured"]:
+    profile = resolve_estimate_profile()
+    if profile is None:
         return 0
 
     if cpu_percent is None:
@@ -246,11 +298,15 @@ def record_estimated_power_sample(now: float | None = None, cpu_percent: float |
     if not math.isfinite(load):
         return 0
     load = max(0.0, min(100.0, load))
-    idle = float(config["idle_watts"])
-    peak = float(config["peak_watts"])
+    idle = float(profile["idle_watts"])
+    peak = float(profile["peak_watts"])
     watts = idle + ((peak - idle) * load / 100.0)
 
     source_id = "estimate:cpu-load-profile"
+    profile_name = str(profile.get("name") or "Profil perangkat")
+    profile_source = str(profile.get("source") or "reference")
+    provider = "Profil otomatis · " + profile_name if profile_source == "automatic" else "Profil manual · " + profile_name
+    scope = profile_name + " · estimasi referensi" if profile_source == "automatic" else "Perangkat · profil daya manual (estimasi)"
     db = connect()
     try:
         state = db.execute(
@@ -286,10 +342,10 @@ def record_estimated_power_sample(now: float | None = None, cpu_percent: float |
             """,
             (
                 source_id,
-                "Estimasi konsumsi perangkat",
-                "Estimasi software · beban CPU",
+                "Estimasi konsumsi perangkat · " + profile_name,
+                provider,
                 "software_estimate",
-                "Perangkat · profil daya manual (estimasi)",
+                scope,
                 load,
                 watts,
                 timestamp,
@@ -313,7 +369,7 @@ def record_estimated_power_sample(now: float | None = None, cpu_percent: float |
     return 1
 
 
-def _read_estimated_power_status(timestamp: float, config: dict[str, Any]) -> dict[str, Any]:
+def _read_estimated_power_status(timestamp: float, profile: dict[str, Any]) -> dict[str, Any]:
     source_id = "estimate:cpu-load-profile"
     local_now = datetime.fromtimestamp(timestamp).astimezone()
     day_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
@@ -341,10 +397,19 @@ def _read_estimated_power_status(timestamp: float, config: dict[str, Any]) -> di
     return {
         "available": True,
         "mode": "estimated",
-        "estimate_config": config,
+        "estimate_config": get_estimate_config(),
+        "estimate_profile": {
+            "id": profile.get("id"),
+            "name": profile.get("name"),
+            "source": profile.get("source"),
+            "confidence": profile.get("confidence"),
+            "hardware_match": profile.get("hardware_match"),
+        },
+        "auto_profile": detect_auto_power_profile(),
         "message": (
-            "Ini estimasi software, bukan pengukuran listrik aktual. Nilai dihitung "
-            "linier dari beban CPU dan profil daya idle/maksimum yang kamu masukkan."
+            "Estimasi software, bukan pengukuran listrik aktual. Nilai dihitung "
+            "dari beban CPU dengan profil " + str(profile.get("name") or "perangkat") + ". "
+            + str(profile.get("note") or "")
         ),
         "readings": [{
             "id": source_id,
@@ -452,13 +517,15 @@ def read_power_status(now: float | None = None) -> dict[str, Any]:
     sources = discover_power_sources()
     if not sources:
         config = get_estimate_config()
-        if config["enabled"] and config["configured"]:
-            return _read_estimated_power_status(timestamp, config)
+        profile = resolve_estimate_profile(config)
+        if profile is not None:
+            return _read_estimated_power_status(timestamp, profile)
         return {
             "available": False,
             "mode": "unavailable",
             "estimate_config": config,
-            "message": "Sensor daya tidak tersedia. Mode estimasi dapat diaktifkan dengan profil daya idle dan maksimum.",
+            "auto_profile": None,
+            "message": "Sensor daya tidak tersedia dan belum ada profil otomatis untuk perangkat ini.",
             "readings": [],
         }
 
@@ -513,6 +580,7 @@ def read_power_status(now: float | None = None) -> dict[str, Any]:
         "available": True,
         "mode": "measured",
         "estimate_config": get_estimate_config(),
+        "auto_profile": detect_auto_power_profile(),
         "message": "Pembacaan dari sensor perangkat. Setiap sensor ditampilkan terpisah dan tidak dijumlahkan untuk menghindari hitung ganda.",
         "readings": readings,
     }
