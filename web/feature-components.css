@@ -466,3 +466,32 @@
 
 /* Output panels styled like the terminal block in the supplied preview. */
 .update-output{display:block;width:100%;margin:0;padding:14px 16px;max-height:260px;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;border:1px solid var(--line-soft);border-radius:16px;background:var(--term-bg);color:#E5E7EB;font:11px/1.65 "JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;}
+
+
+/* File editor and AI assistant */
+.file-editor-window{max-height:calc(100dvh - 24px);display:flex;flex-direction:column;background:var(--surface-solid);box-shadow:var(--shadow-md),var(--rim)}
+.file-editor-toolbar{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line-soft)}
+.file-editor-body{min-height:220px;flex:1;overflow:auto;background:#1d252c}
+#file-editor-source{display:block;width:100%;height:min(58vh,620px);resize:vertical;padding:14px;background:#1d252c;color:#d9e2e8;border:0;outline:0;font:12px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;tab-size:2}
+.CodeMirror{height:min(58vh,620px);font:12px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;background:#1d252c}
+.CodeMirror-gutters{background:#1d252c;border-right:1px solid rgba(255,255,255,.08)}
+.CodeMirror-linenumber{color:#61717e}
+.ai-chat-messages{display:flex;flex-direction:column;gap:14px;min-height:300px;max-height:56vh;overflow-y:auto;padding:18px}
+.ai-chat-empty{display:grid;gap:6px;place-content:center;min-height:250px;text-align:center;color:var(--text-3);font-size:12px}
+.ai-chat-empty strong{color:var(--text);font-size:14px}
+.ai-message{max-width:min(88%,780px);display:grid;gap:6px}
+.ai-message.user{align-self:flex-end}
+.ai-message.assistant{align-self:flex-start}
+.ai-message-label{font-size:9px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3)}
+.ai-message-body{padding:12px 14px;border:1px solid var(--line-soft);border-radius:16px;background:var(--surface-2);color:var(--text);font-size:12.5px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+.ai-message.user .ai-message-body{background:var(--accent-soft);border-color:var(--line);color:var(--text)}
+.ai-chat-form{display:flex;align-items:flex-end;gap:10px;padding:14px 18px;border-top:1px solid var(--line-soft)}
+.ai-chat-input{min-height:48px;max-height:160px;resize:vertical;line-height:1.5}
+@media(max-width:640px){
+ .file-editor-window{max-height:calc(100dvh - 14px)}
+ .file-editor-toolbar{flex-wrap:wrap}
+ .file-editor-body{min-height:160px}
+ .CodeMirror,#file-editor-source{height:55vh!important}
+ .ai-message{max-width:96%}
+ .ai-chat-form{padding:12px}
+}

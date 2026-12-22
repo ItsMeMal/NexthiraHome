@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import psutil
+from . import file_editor
 from . import os_compat
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
@@ -429,26 +430,18 @@ async def download_file(request: Request, path: str):
 @app.get("/api/files/read")
 async def read_text_file(request: Request, path: str):
     require_auth(request)
-    try:
-        target=Path(path).expanduser().resolve(strict=True)
-        if not target.is_file(): raise HTTPException(400,"Path is not a regular file.")
-        if target.stat().st_size>1_048_576: raise HTTPException(413,"Text preview is limited to 1 MB.")
-        return {"path":str(target),"content":target.read_text(encoding="utf-8")}
-    except UnicodeDecodeError: raise HTTPException(415,"This file is not valid UTF-8 text.")
-    except FileNotFoundError: raise HTTPException(404,"File not found.")
-    except PermissionError: raise HTTPException(403,"Permission denied.")
+    return file_editor.read_text_file(path)
+
 
 @app.post("/api/files/write")
 async def write_text_file(request: Request):
-    require_auth(request); require_post_origin(request); body=json_body(await request.json())
-    try:
-        target=Path(str(body.get("path",""))).expanduser().resolve(strict=True); content=body.get("content")
-        if not target.is_file() or not isinstance(content,str): raise HTTPException(400,"Invalid text file or content.")
-        if len(content.encode("utf-8"))>1_048_576: raise HTTPException(413,"Text editing is limited to 1 MB.")
-        target.write_text(content,encoding="utf-8")
-    except FileNotFoundError: raise HTTPException(404,"File not found.")
-    except PermissionError: raise HTTPException(403,"Permission denied.")
-    return {"ok":True}
+    require_auth(request)
+    require_post_origin(request)
+    body = json_body(await request.json())
+    result = file_editor.write_text_file(str(body.get("path", "")), body.get("content"))
+    return {"ok": True, **result}
+
+
 
 @app.post("/api/files/upload")
 async def upload_file(request: Request, directory: str = "/", filename: str = ""):
@@ -791,6 +784,7 @@ from .network_diagnostics import build_network_router
 from .monitoring import build_monitoring_router, register_monitor
 from .app_updates import build_update_router
 from .app_store import build_app_store_router
+from .ai_assistant import build_ai_router
 
 app.include_router(build_storage_router(require_auth, require_post_origin, json_body))
 app.include_router(build_backup_router(require_auth, require_post_origin, json_body))
@@ -798,6 +792,7 @@ app.include_router(build_network_router(require_auth, require_post_origin, json_
 app.include_router(build_monitoring_router(require_auth, require_post_origin, json_body))
 app.include_router(build_update_router(require_auth))
 app.include_router(build_app_store_router(require_auth, require_post_origin, json_body))
+app.include_router(build_ai_router(require_auth, require_post_origin, json_body))
 
 from .proxmox_manager import build_proxmox_router
 from .proxmox_monitoring import build_proxmox_monitoring_router

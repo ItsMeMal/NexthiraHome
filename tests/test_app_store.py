@@ -13,6 +13,9 @@ class AppStoreCatalogTests(unittest.TestCase):
         self.assertIn("uptime-kuma", app_store.APP_CATALOG)
         self.assertIn("syncthing", app_store.APP_CATALOG)
         self.assertIn("jellyfin", app_store.APP_CATALOG)
+        self.assertIn("gitea", app_store.APP_CATALOG)
+        self.assertIn("mealie", app_store.APP_CATALOG)
+        self.assertIn("changedetection", app_store.APP_CATALOG)
         self.assertNotIn("custom-image", app_store.APP_CATALOG)
 
     def test_unknown_app_is_rejected(self):

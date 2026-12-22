@@ -1,10 +1,10 @@
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
-const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL", proxmoxMonitoring: null, proxmoxSnapshotTarget: null };
+const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL", proxmoxMonitoring: null, proxmoxSnapshotTarget: null, fileEditor: null, aiMessages: [], aiConfig: null, aiBusy: false };
 
 function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
 
-const APP_VISUALS={"uptime-kuma":{bg:"linear-gradient(135deg,#22C55E,#0D9488)",icon:"i-pulse"},"jellyfin":{bg:"linear-gradient(135deg,#3B82F6,#06B6D4)",icon:"i-play"},"pihole":{bg:"linear-gradient(135deg,#F43F5E,#E11D48)",icon:"i-shield"},"filebrowser":{bg:"linear-gradient(135deg,#F59E0B,#EA5800)",icon:"i-folder"},"vaultwarden":{bg:"linear-gradient(135deg,#0EA5E9,#2563EB)",icon:"i-lock"},"portainer":{bg:"linear-gradient(135deg,#14B8A6,#0284C7)",icon:"i-box"}};
+const APP_VISUALS={"uptime-kuma":{bg:"linear-gradient(135deg,#22C55E,#0D9488)",icon:"i-pulse"},"jellyfin":{bg:"linear-gradient(135deg,#3B82F6,#06B6D4)",icon:"i-play"},"pihole":{bg:"linear-gradient(135deg,#F43F5E,#E11D48)",icon:"i-shield"},"filebrowser":{bg:"linear-gradient(135deg,#F59E0B,#EA5800)",icon:"i-folder"},"vaultwarden":{bg:"linear-gradient(135deg,#0EA5E9,#2563EB)",icon:"i-lock"},"portainer":{bg:"linear-gradient(135deg,#14B8A6,#0284C7)",icon:"i-box"},"gitea":{bg:"linear-gradient(135deg,#F97316,#DC2626)",icon:"i-git-branch"},"mealie":{bg:"linear-gradient(135deg,#16A34A,#0D9488)",icon:"i-chef-hat"},"changedetection":{bg:"linear-gradient(135deg,#8B5CF6,#4F46E5)",icon:"i-search"}};
 function appSquircle(id,icon,size){const v=APP_VISUALS[id],s=size||"";return v?'<span class="app-squircle '+s+'" style="background:'+v.bg+';"><svg class="icon !w-5 !h-5"><use href="#'+v.icon+'"/></svg></span>':'<span class="app-squircle '+s+'" style="background:linear-gradient(135deg,var(--accent),var(--accent-2));">'+(icon?'<span class="text-[20px]">'+esc(icon)+'</span>':'<svg class="icon !w-5 !h-5"><use href="#i-grid"/></svg>')+'</span>';}
 function serviceVisual(unit){const n=String(unit||"").toLowerCase();if(n.includes("cloudflared"))return{icon:"i-cloud",bg:"rgba(245,158,11,.16)",fg:"#F59E0B"};if(n.includes("docker"))return{icon:"i-box",bg:"rgba(14,165,233,.16)",fg:"#0EA5E9"};if(n.includes("maria")||n.includes("mysql")||n.includes("postgres"))return{icon:"i-database",bg:"rgba(16,185,129,.16)",fg:"#10B981"};if(n.includes("nginx")||n.includes("caddy"))return{icon:"i-wifi",bg:"rgba(20,184,166,.16)",fg:"#14B8A6"};if(n.includes("ssh"))return{icon:"i-terminal",bg:"rgba(148,163,184,.18)",fg:"var(--text)"};if(n.includes("tailscale"))return{icon:"i-shield",bg:"rgba(59,130,246,.16)",fg:"#3B82F6"};if(n.includes("fail2ban"))return{icon:"i-lock",bg:"rgba(244,63,94,.16)",fg:"#F43F5E"};return{icon:"i-layers",bg:"var(--accent-soft)",fg:"var(--accent-text)"};}
 const AVATAR_GRADS=["linear-gradient(135deg,#3B82F6,#06B6D4)","linear-gradient(135deg,#10B981,#14B8A6)","linear-gradient(135deg,#F59E0B,#F97316)","linear-gradient(135deg,#F43F5E,#FB7185)","linear-gradient(135deg,#0EA5E9,#2563EB)"];
@@ -189,7 +189,7 @@ function initShell() {
 
   const commandModal = $("#cmd-modal"), commandInput = $("#cmd-input"), commandList = $("#cmd-list");
   const commandPages = [
-    ["overview","Beranda"],["apps","Aplikasi"],["files","File"],["storage","Disk"],["services","Servis"],
+    ["overview","Beranda"],["apps","Aplikasi"],["files","File"],["ai","Asisten AI"],["storage","Disk"],["services","Servis"],
     ["terminal","Terminal"],["network","Jaringan"],["monitoring","Riwayat & Alert"],["processes","Proses"],
     ["logs","Log Sistem"],["databases","Database"],["backups","Backup"],["users","Pengguna"],["settings","Pengaturan"]
   ];
@@ -498,18 +498,169 @@ function connectTerminal() {
   ws.onerror = () => terminalStatus(false);
 }
 
+
+function fileEditorMode(path) {
+  const ext = String(path || "").split(".").pop().toLowerCase();
+  return ({py:"python",js:"javascript",mjs:"javascript",cjs:"javascript",ts:"javascript",tsx:"javascript",jsx:"javascript",json:"javascript",html:"htmlmixed",htm:"htmlmixed",xhtml:"htmlmixed",css:"css",scss:"css",yaml:"yaml",yml:"yaml",sh:"shell",bash:"shell",zsh:"shell",sql:"sql",md:"markdown",markdown:"markdown",xml:"xml",svg:"xml"})[ext] || "text/plain";
+}
+function fileEditorValue() {
+  const current = state.fileEditor;
+  if (!current) return "";
+  return current.editor ? current.editor.getValue() : $("#file-editor-source").value;
+}
+async function openFileEditor(path) {
+  try {
+    const data = await api("/api/files/read?path=" + encodeURIComponent(path));
+    const textarea = $("#file-editor-source"), modal = $("#file-editor-modal");
+    if (state.fileEditor?.editor) state.fileEditor.editor.toTextArea();
+    state.fileEditor = {path:data.path, original:data.content, editor:null};
+    $("#file-editor-title").textContent = data.path.split("/").pop();
+    $("#file-editor-path").textContent = data.path;
+    $("#file-editor-language").textContent = fileEditorMode(data.path).replace("text/plain","Plain text").toUpperCase();
+    textarea.value = data.content;
+    $("#file-editor-search").value = "";
+    $("#file-editor-lines").textContent = data.content.split("\n").length + " lines";
+    modal.classList.remove("hidden"); modal.classList.add("flex");
+    if (window.CodeMirror && typeof window.CodeMirror.fromTextArea === "function") {
+      const editor = window.CodeMirror.fromTextArea(textarea, {lineNumbers:true,mode:fileEditorMode(data.path),theme:"material-darker",lineWrapping:false,indentUnit:2,tabSize:2,autofocus:true,viewportMargin:20});
+      editor.setSize("100%","min(58vh, 620px)");
+      editor.on("change", instance => {
+        $("#file-editor-lines").textContent = instance.lineCount() + " lines";
+        $("#file-editor-dirty").classList.toggle("hidden", instance.getValue() === state.fileEditor?.original);
+      });
+      state.fileEditor.editor = editor;
+      setTimeout(() => editor.refresh(), 30);
+    } else {
+      textarea.focus();
+      textarea.oninput = () => {
+        $("#file-editor-lines").textContent = textarea.value.split("\n").length + " lines";
+        $("#file-editor-dirty").classList.toggle("hidden", textarea.value === state.fileEditor?.original);
+      };
+    }
+    $("#file-editor-dirty").classList.add("hidden");
+  } catch(error) { toast(error.message,true); }
+}
+async function closeFileEditor(force = false) {
+  if (!state.fileEditor) return;
+  if (!force && fileEditorValue() !== state.fileEditor.original && !await dialogConfirm("Perubahan belum disimpan. Tutup editor dan buang perubahan?")) return;
+  if (state.fileEditor.editor) state.fileEditor.editor.toTextArea();
+  state.fileEditor = null;
+  $("#file-editor-modal").classList.add("hidden"); $("#file-editor-modal").classList.remove("flex");
+}
+async function saveFileEditor() {
+  if (!state.fileEditor) return;
+  const button = $("#file-editor-save"); button.disabled = true;
+  try {
+    const result = await api("/api/files/write",{method:"POST",body:{path:state.fileEditor.path,content:fileEditorValue()}});
+    state.fileEditor.original = fileEditorValue();
+    $("#file-editor-dirty").classList.add("hidden");
+    toast(result.backup_created ? "File tersimpan. Backup versi sebelumnya dibuat otomatis." : "File tidak berubah.");
+    await loadFiles(state.filePath);
+  } catch(error) { toast(error.message,true); }
+  finally { button.disabled = false; }
+}
+function searchFileEditor(direction = 1) {
+  const query = $("#file-editor-search").value;
+  if (!query || !state.fileEditor) return;
+  const editor = state.fileEditor.editor;
+  if (editor && typeof editor.getSearchCursor === "function") {
+    let cursor = editor.getSearchCursor(query, editor.getCursor());
+    let found = direction < 0 ? cursor.findPrevious() : cursor.findNext();
+    if (!found) {
+      cursor = editor.getSearchCursor(query, direction < 0 ? {line:editor.lineCount(),ch:0} : {line:0,ch:0});
+      found = direction < 0 ? cursor.findPrevious() : cursor.findNext();
+    }
+    if (!found) return toast("Teks tidak ditemukan.",true);
+    editor.setSelection(cursor.from(),cursor.to()); editor.focus(); return;
+  }
+  const input = $("#file-editor-source"), content = input.value;
+  const start = direction < 0 ? Math.max(0,input.selectionStart-1) : input.selectionEnd;
+  let index = direction < 0 ? content.lastIndexOf(query,start) : content.indexOf(query,start);
+  if (index < 0) index = direction < 0 ? content.lastIndexOf(query) : content.indexOf(query);
+  if (index < 0) return toast("Teks tidak ditemukan.",true);
+  input.focus(); input.setSelectionRange(index,index+query.length);
+}
+async function sendFileToAI() {
+  if (!state.fileEditor) return;
+  const content = fileEditorValue();
+  if (content.length > 9000) return toast("File terlalu besar untuk dikirim ke AI dari editor (maksimal 9.000 karakter).",true);
+  const name = state.fileEditor.path.split("/").pop();
+  await closeFileEditor(true);
+  await navigate("ai");
+  $("#ai-chat-input").value = "Bantu analisis file " + name + ". Jelaskan fungsinya dan beri saran perbaikan tanpa mengubah file secara otomatis.\n\nIsi file:\n" + content;
+  $("#ai-chat-input").focus();
+}
+function renderAIChat() {
+  const target = $("#ai-chat-messages");
+  if (!target) return;
+  const rows = state.aiMessages.map(message => {
+    const user = message.role === "user";
+    return '<div class="ai-message '+(user?"user":"assistant")+'"><span class="ai-message-label">'+(user?"Kamu":"Nexthira AI")+'</span><div class="ai-message-body">'+esc(message.content)+'</div></div>';
+  });
+  target.innerHTML = rows.join("") || '<div class="ai-chat-empty"><strong>Asisten homelab siap membantu.</strong><span>Tanyakan Docker, Linux, Proxmox, jaringan, atau konfigurasi server.</span></div>';
+  target.scrollTop = target.scrollHeight;
+}
+async function loadAI() {
+  const config = await api("/api/ai/config");
+  state.aiConfig = config;
+  $("#ai-base-url").value = config.base_url || "";
+  $("#ai-model").value = config.model || "";
+  $("#ai-api-key").value = "";
+  $("#ai-api-key-hint").textContent = config.api_key_configured ? "API key tersimpan di server. Kosongkan untuk mempertahankannya." : "Belum ada API key tersimpan. Untuk Ollama lokal, API key bisa dikosongkan.";
+  $("#ai-status").textContent = config.configured ? (config.api_key_configured ? "Provider siap · API key tersimpan" : "Provider siap · tanpa API key") : "Belum dikonfigurasi";
+  $("#ai-status").className = "pill " + (config.configured ? "pill-ok" : "pill-warn");
+  renderAIChat();
+}
+async function saveAIConfig(event) {
+  event.preventDefault();
+  const button = $("#ai-config-save"); button.disabled = true;
+  try {
+    const config = await api("/api/ai/config",{method:"POST",body:{base_url:$("#ai-base-url").value.trim(),model:$("#ai-model").value.trim(),api_key:$("#ai-api-key").value,clear_api_key:$("#ai-clear-key").checked}});
+    state.aiConfig = config;
+    $("#ai-api-key").value = ""; $("#ai-clear-key").checked = false;
+    $("#ai-api-key-hint").textContent = config.api_key_configured ? "API key tersimpan di server. Kosongkan untuk mempertahankannya." : "Tanpa API key.";
+    $("#ai-status").textContent = config.configured ? "Provider tersimpan" : "Belum dikonfigurasi";
+    $("#ai-status").className = "pill " + (config.configured ? "pill-ok" : "pill-warn");
+    toast("Konfigurasi AI tersimpan.");
+  } catch(error) { toast(error.message,true); }
+  finally { button.disabled = false; }
+}
+async function sendAIMessage(event) {
+  if (event) event.preventDefault();
+  const input = $("#ai-chat-input"), textValue = input.value.trim();
+  if (!textValue || state.aiBusy) return;
+  if (!state.aiConfig?.configured) { toast("Atur provider AI dan model terlebih dahulu.",true); $("#ai-base-url").focus(); return; }
+  state.aiMessages = state.aiMessages.slice(-23);
+  state.aiMessages.push({role:"user",content:textValue});
+  input.value = ""; state.aiBusy = true; $("#ai-chat-send").disabled = true;
+  $("#ai-status").textContent = "Menunggu respons AI…"; renderAIChat();
+  try {
+    const result = await api("/api/ai/chat",{method:"POST",body:{messages:state.aiMessages}});
+    state.aiMessages.push({role:"assistant",content:result.message});
+    $("#ai-status").textContent = "Terhubung · " + (result.model || state.aiConfig.model);
+    $("#ai-status").className = "pill pill-ok";
+  } catch(error) {
+    state.aiMessages.push({role:"assistant",content:"Gagal menghubungi AI: " + error.message});
+    $("#ai-status").textContent = "Provider error"; $("#ai-status").className = "pill pill-warn";
+  } finally {
+    state.aiBusy = false; $("#ai-chat-send").disabled = false; renderAIChat(); input.focus();
+  }
+}
+function resetAIChat() { if (state.aiBusy) return; state.aiMessages = []; renderAIChat(); }
+
 async function loadFiles(path){
  const list=$("#file-list");list.innerHTML='<div class="p-8 text-center text-[13px]" style="color:var(--text-3);">Memuat folder…</div>';
  try{const d=await api("/api/files?path="+encodeURIComponent(path||state.filePath||"/"));state.filePath=d.path;if(state.page==="files")history.replaceState(null,"","#/files?path="+encodeURIComponent(d.path));$("#file-path-input").value=d.path;
  let cur="",crumbs=['<button type="button" data-file-path="/" class="font-bold px-2 py-0.5 rounded-full hover:bg-[var(--surface-hover)]" style="color:var(--accent-text);">Beranda file</button>'];d.path.split("/").filter(Boolean).forEach(p=>{cur+="/"+p;crumbs.push('<span style="color:var(--text-3);">/</span><button type="button" data-file-path="'+esc(cur)+'" class="font-medium px-2 py-0.5 rounded-full hover:bg-[var(--surface-hover)]">'+esc(p)+'</button>');});$("#file-breadcrumb").innerHTML=crumbs.join("");$$("#file-breadcrumb [data-file-path]").forEach(b=>b.addEventListener("click",()=>loadFiles(b.dataset.filePath).catch(e=>toast(e.message,true))));
  const rows=[];if(d.parent!==null)rows.push('<div class="px-5 py-3"><button data-file-open="'+esc(d.parent)+'" class="text-[13px] font-semibold hover:underline" style="color:var(--text-2);">← Kembali ke folder atas</button></div>');
- (d.entries||[]).forEach(f=>{const dir=f.type==="directory",meta=dir?"Folder":bytes(f.size);rows.push('<div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-[var(--surface-2)] transition-colors"><div class="flex items-center gap-3.5 min-w-0 flex-1 text-[13.5px]"><span class="w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0" style="background:'+(dir?"var(--accent-soft)":"var(--surface-2)")+';color:'+(dir?"var(--accent-text)":"var(--text-3)")+';"><svg class="icon !w-4 !h-4"><use href="#'+(dir?"i-folder":"i-file")+'"/></svg></span>'+(dir?'<button data-file-open="'+esc(f.path)+'" class="hover:underline font-semibold truncate">'+esc(f.name)+'</button>':'<span class="truncate font-medium">'+esc(f.name)+'</span>')+'</div><div class="flex flex-wrap items-center gap-2 text-[12px]"><span class="hidden sm:inline mr-1" style="color:var(--text-3);">'+meta+'</span><button class="btn btn-sm !px-2.5" data-fact="download" data-name="'+esc(f.name)+'"'+(dir?" disabled":"")+'>Unduh</button><button class="btn btn-sm" data-fact="rename" data-name="'+esc(f.name)+'">Ubah nama</button><button class="btn btn-sm btn-danger" data-fact="delete" data-name="'+esc(f.name)+'">Hapus</button></div></div>');});
+ (d.entries||[]).forEach(f=>{const dir=f.type==="directory",meta=dir?"Folder":bytes(f.size);rows.push('<div class="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-[var(--surface-2)] transition-colors"><div class="flex items-center gap-3.5 min-w-0 flex-1 text-[13.5px]"><span class="w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0" style="background:'+(dir?"var(--accent-soft)":"var(--surface-2)")+';color:'+(dir?"var(--accent-text)":"var(--text-3)")+';"><svg class="icon !w-4 !h-4"><use href="#'+(dir?"i-folder":"i-file")+'"/></svg></span>'+(dir?'<button data-file-open="'+esc(f.path)+'" class="hover:underline font-semibold truncate">'+esc(f.name)+'</button>':'<span class="truncate font-medium">'+esc(f.name)+'</span>')+'</div><div class="flex flex-wrap items-center gap-2 text-[12px]"><span class="hidden sm:inline mr-1" style="color:var(--text-3);">'+meta+'</span><button class="btn btn-sm !px-2.5" data-fact="download" data-name="'+esc(f.name)+'"'+(dir?" disabled":"")+'>Unduh</button>'+(!dir&&f.size<=1048576?'<button class="btn btn-sm" data-fact="edit" data-name="'+esc(f.name)+'">Edit</button>':"")+'<button class="btn btn-sm" data-fact="rename" data-name="'+esc(f.name)+'">Ubah nama</button><button class="btn btn-sm btn-danger" data-fact="delete" data-name="'+esc(f.name)+'">Hapus</button></div></div>');});
  list.innerHTML=rows.join("")||'<div class="p-12 text-center text-[13.5px]" style="color:var(--text-3);">Folder ini masih kosong.</div>';$$("#file-list [data-file-open]").forEach(b=>b.addEventListener("click",()=>loadFiles(b.dataset.fileOpen).catch(e=>toast(e.message,true))));$$("#file-list [data-fact]").forEach(b=>b.addEventListener("click",()=>fileAction(b.dataset.fact,b.dataset.name)));
  }catch(e){list.innerHTML='<div class="p-10 text-center text-[13px]" style="color:var(--bad);">'+esc(e.message||"Folder tidak dapat dibuka.")+'</div>';throw e;}
 }
 async function fileAction(action,name){
  const path=state.filePath+(state.filePath==="/"?"":"/")+name;
  if(action==="download"){const r=await fetch("/api/files/download?path="+encodeURIComponent(path),{credentials:"same-origin"});if(!r.ok){toast("Download failed.",true);return;}const blob=await r.blob(),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();URL.revokeObjectURL(a.href);return;}
+ if(action==="edit"){await openFileEditor(path);return;}
  if(action==="delete"){if(!await dialogConfirm('Delete "'+name+'"? Folders must be empty.'))return;try{await api("/api/files/delete",{method:"POST",body:{directory:state.filePath,name}});toast("Deleted.");await loadFiles(state.filePath);}catch(e){toast(e.message,true);}return;}
  const next=await dialogPrompt("New name:",name);if(!next||next===name)return;try{await api("/api/files/rename",{method:"POST",body:{directory:state.filePath,name,new_name:next}});toast("Renamed.");await loadFiles(state.filePath);}catch(e){toast(e.message,true);}
 }
@@ -812,7 +963,7 @@ async function refreshAll() {
     renderNetwork(results[2]); renderServices(results[3].services || []); renderProcesses(results[4].processes || [], "#overview-processes");
   } catch(e) { $("#sidebar-led").classList.add("offline"); toast(e.message, true); }
 }
-const ROUTABLE_PAGES = new Set(["overview","storage","network","proxmox","proxmox-monitoring","lan","monitoring","files","services","processes","logs","terminal","apps","databases","backups","users","settings"]);
+const ROUTABLE_PAGES = new Set(["overview","storage","network","proxmox","proxmox-monitoring","lan","monitoring","files","services","processes","logs","terminal","apps","ai","databases","backups","users","settings"]);
 function readRoute() {
   const raw = location.hash.replace(/^#\/?/, "");
   const [pagePart, queryPart] = raw.split("?");
@@ -1144,7 +1295,7 @@ async function navigate(page, options) {
   if (page === "terminal") window.scrollTo(0, 0);
   $$("[data-page], [data-mob], [data-sheet]").forEach(b => b.classList.toggle("active", (b.dataset.page || b.dataset.mob || b.dataset.sheet) === page));
   $$(".page-view").forEach(v => v.classList.toggle("active", v.id === "page-" + page));
-  const names = {overview:"Overview",storage:"Storage",network:"Network",proxmox:"Proxmox Manager","proxmox-monitoring":"Monitoring Proxmox",lan:"Perangkat LAN",monitoring:"Monitoring",files:"File manager",services:"Services",processes:"Processes",logs:"System logs",terminal:"Terminal",apps:"App Store",databases:"Databases",backups:"Backup Center",users:"Users",settings:"System"};
+  const names = {overview:"Overview",storage:"Storage",network:"Network",proxmox:"Proxmox Manager","proxmox-monitoring":"Monitoring Proxmox",lan:"Perangkat LAN",monitoring:"Monitoring",files:"File manager",services:"Services",processes:"Processes",logs:"System logs",terminal:"Terminal",apps:"App Store",ai:"Asisten AI",databases:"Databases",backups:"Backup Center",users:"Users",settings:"System"};
   $("#breadcrumb-current").textContent = names[page] || page;
   $("#sidebar")?.classList.remove("open");
   try {
@@ -1167,6 +1318,7 @@ async function navigate(page, options) {
       requestAnimationFrame(fitTerminal);
     }
     if (page === "apps") await loadAppStore();
+    if (page === "ai") await loadAI();
   } catch(e) { toast(e.message, true); }
 }
 window.showPage = page => navigate(page);
@@ -1614,3 +1766,20 @@ $("#file-path-input").addEventListener("keydown",e=>{if(e.key==="Enter")$("#file
 $("#file-new-folder").addEventListener("click",async()=>{const name=await dialogPrompt("Folder name:");if(!name)return;try{await api("/api/files/mkdir",{method:"POST",body:{directory:state.filePath,name}});toast("Folder created.");await loadFiles(state.filePath);}catch(e){toast(e.message,true);}});
 $("#file-upload").addEventListener("click",()=>$("#file-upload-input").click());
 $("#file-upload-input").addEventListener("change",async e=>{try{await uploadFiles(e.target.files);}catch(err){toast(err.message,true);}finally{e.target.value="";}});
+$("#file-editor-close").addEventListener("click",()=>closeFileEditor());
+$("#file-editor-cancel").addEventListener("click",()=>closeFileEditor());
+$("#file-editor-modal").addEventListener("click",event=>{if(event.target===$("#file-editor-modal"))closeFileEditor();});
+$("#file-editor-save").addEventListener("click",saveFileEditor);
+$("#file-editor-ai").addEventListener("click",sendFileToAI);
+$("#file-editor-search-next").addEventListener("click",()=>searchFileEditor(1));
+$("#file-editor-search-prev").addEventListener("click",()=>searchFileEditor(-1));
+$("#file-editor-search").addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();searchFileEditor(1);}});
+document.addEventListener("keydown",event=>{
+  if($("#file-editor-modal")&&!$("#file-editor-modal").classList.contains("hidden")&&(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="s"){event.preventDefault();saveFileEditor();}
+  if(event.key==="Escape"&&state.fileEditor)closeFileEditor();
+});
+$("#ai-config-form").addEventListener("submit",saveAIConfig);
+$("#ai-chat-form").addEventListener("submit",sendAIMessage);
+$("#ai-chat-input").addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();sendAIMessage();}});
+$("#ai-chat-reset").addEventListener("click",resetAIChat);
+
