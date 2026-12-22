@@ -392,11 +392,36 @@ def _route_provider_ids(model: str) -> list[str]:
     raise HTTPException(404, "Unknown gateway model. Use nexthira/default or a configured provider ID.")
 
 
+def _validate_resolved_target(config: dict[str, str]) -> None:
+    parsed = urllib.parse.urlsplit(config["base_url"])
+    hostname = parsed.hostname or ""
+    try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        resolved = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ProviderFailure(502, "Could not resolve AI provider host: " + str(exc)[:180])
+    addresses = []
+    for item in resolved:
+        try:
+            addresses.append(ipaddress.ip_address(item[4][0]))
+        except (ValueError, IndexError, TypeError):
+            continue
+    if not addresses:
+        raise ProviderFailure(502, "AI provider host did not resolve to an IP address.")
+    local_http = parsed.scheme == "http" and all(
+        address.is_loopback or (address.is_private and not address.is_link_local)
+        for address in addresses
+    )
+    if any(not address.is_global for address in addresses) and not local_http:
+        raise ProviderFailure(400, "AI provider hostname resolves to a non-public address. Use a local HTTP endpoint only for an explicitly configured private provider.")
+
+
 def _provider_request(
     config: dict[str, str],
     messages: list[dict[str, Any]],
     extras: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    _validate_resolved_target(config)
     url = config["base_url"].rstrip("/") + "/chat/completions"
     payload: dict[str, Any] = {
         "model": config["model"],
@@ -832,7 +857,10 @@ def build_ai_gateway_router() -> APIRouter:
     @router.post("/v1/chat/completions")
     async def gateway_chat_completions(request: Request):
         _verify_gateway_key(request)
-        body = json.loads((await request.body()).decode("utf-8") or "{}")
+        try:
+            body = json.loads((await request.body()).decode("utf-8") or "{}")
+        except (UnicodeDecodeError, ValueError):
+            raise HTTPException(400, "Request body must be valid UTF-8 JSON.")
         if not isinstance(body, dict):
             raise HTTPException(400, "Request body must be a JSON object.")
         if body.get("stream") is True:
