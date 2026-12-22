@@ -26,7 +26,7 @@ class PowerMonitoringUiTests(unittest.TestCase):
     def test_power_messages_are_never_rendered_as_arbitrary_objects(self):
         js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
         self.assertIn('function powerDisplayText(value,fallback)', js)
-        self.assertIn('powerDisplayText(data.message,"Setiap sensor ditampilkan terpisah.', js)
+        self.assertIn('powerDisplayText(data.message,"Pembacaan sensor aktual.', js)
         self.assertNotIn('esc(data&&data.message?data.message:', js)
         self.assertIn("Tidak ada sensor daya aktual yang bisa dibaca.", js)
 
