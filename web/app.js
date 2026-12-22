@@ -338,6 +338,36 @@ function renderMiniSparks(){
  if(cpu)cpu.innerHTML=sparkSvgPath(state.cpu,accent);
  if(mem)mem.innerHTML=sparkSvgPath(state.memory,"#0EA5E9");
 }
+
+function renderOverviewPower(data){
+ const status=$("#overview-power-status"),meta=$("#overview-power-meta");
+ const watts=$("#overview-power-watts"),today=$("#overview-power-today"),month=$("#overview-power-month");
+ const readings=data&&Array.isArray(data.readings)?data.readings.filter(item=>item&&typeof item==="object"):[];
+ const formatEnergy=value=>{
+  if(value==null)return "—";
+  const number=Number(value);
+  return Number.isFinite(number)&&number>=0?number.toFixed(3)+" kWh":"—";
+ };
+ if(!data||data.available!==true||!readings.length){
+  status.className="pill pill-muted !py-0.5 !px-2 !text-[10px]";
+  status.textContent="Sensor tidak tersedia";
+  meta.textContent="Perangkat tidak menyediakan data daya yang bisa dibaca.";
+  watts.textContent="—";
+  today.textContent="—";
+  month.textContent="—";
+  return;
+ }
+ const reading=readings[0];
+ status.className="pill pill-ok !py-0.5 !px-2 !text-[10px]";
+ status.textContent=readings.length+" sensor";
+ const label=typeof reading.label==="string"&&reading.label.trim()?reading.label.trim():"Sensor daya";
+ const scope=typeof reading.scope==="string"&&reading.scope.trim()?reading.scope.trim():"Cakupan sensor tidak diketahui";
+ meta.textContent=label+" · "+scope+(readings.length>1?" · sensor lain tersedia di Monitoring":"");
+ const current=reading.watts==null?null:Number(reading.watts);
+ watts.textContent=current!==null&&Number.isFinite(current)&&current>=0?current.toFixed(2)+" W":"Menunggu sampel";
+ today.textContent=formatEnergy(reading.today_kwh);
+ month.textContent=formatEnergy(reading.month_kwh);
+}
 function renderOverview(d){
  state.lastOverview=d;
  $("#topbar-host").textContent=d.hostname;
@@ -950,26 +980,29 @@ function monitorPath(samples, key) {
     return (index ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
   }).join(" ");
 }
+function powerDisplayText(value,fallback){
+ return typeof value==="string"&&value.trim()?value.trim():fallback;
+}
 function renderPowerMonitoring(data){
- const readings=data&&Array.isArray(data.readings)?data.readings:[];
+ const readings=data&&Array.isArray(data.readings)?data.readings.filter(item=>item&&typeof item==="object"):[];
  const status=$("#power-monitor-status"),grid=$("#power-monitor-grid"),note=$("#power-monitor-note");
  if(!data||data.available!==true||!readings.length){
   status.className="pill pill-muted";
   status.textContent="Sensor tidak tersedia";
-  grid.innerHTML='<div class="rounded-2xl p-4 text-[13px] md:col-span-2 xl:col-span-3" style="background:var(--surface-2);color:var(--text-2);">'+esc(data&&data.message?data.message:"Sumber pembacaan daya tidak dapat diakses.")+'</div>';
-  note.textContent="NexthiraHome tidak membuat estimasi Watt ketika perangkat tidak menyediakan sensor daya yang dapat dibaca.";
+  grid.innerHTML='<div class="rounded-2xl p-4 text-[13px] md:col-span-2 xl:col-span-3" style="background:var(--surface-2);color:var(--text-2);">Tidak ada sensor daya yang bisa dibaca di perangkat ini.</div>';
+  note.textContent="Nilai Watt dan kWh hanya ditampilkan jika tersedia dari sensor perangkat.";
   return;
  }
  status.className="pill pill-ok";
  status.textContent=readings.length+" sensor terdeteksi";
- note.textContent=data.message||"Setiap sensor ditampilkan terpisah. Cakupan pengukuran mengikuti sensor dan driver.";
+ note.textContent=powerDisplayText(data.message,"Setiap sensor ditampilkan terpisah. Cakupan pengukuran mengikuti sensor dan driver.");
  grid.innerHTML=readings.map(reading=>{
-  const watts=reading.watts==null?"Menunggu sampel":Number(reading.watts).toFixed(2)+" W";
-  const energy=Number(reading.energy_kwh||0).toFixed(4)+" kWh";
-  const today=Number(reading.today_kwh||0).toFixed(4)+" kWh";
-  const month=Number(reading.month_kwh||0).toFixed(4)+" kWh";
+  const current=reading.watts==null?null:Number(reading.watts);
+  const watts=current!==null&&Number.isFinite(current)&&current>=0?current.toFixed(2)+" W":"Menunggu sampel";
+  const formatEnergy=value=>{if(value==null)return "—";const number=Number(value);return Number.isFinite(number)&&number>=0?number.toFixed(4)+" kWh":"—";};
+  const energy=formatEnergy(reading.energy_kwh),today=formatEnergy(reading.today_kwh),month=formatEnergy(reading.month_kwh);
   return '<div class="rounded-2xl p-4 border space-y-3" style="border-color:var(--line-soft);background:var(--surface-2);">'+
-   '<div class="min-w-0"><div class="font-semibold text-[13px] truncate">'+esc(reading.label)+'</div><div class="text-[11px] mt-1" style="color:var(--text-3);">'+esc(reading.provider)+' · '+esc(reading.scope)+'</div></div>'+
+   '<div class="min-w-0"><div class="font-semibold text-[13px] truncate">'+esc(powerDisplayText(reading.label,"Sensor daya"))+'</div><div class="text-[11px] mt-1" style="color:var(--text-3);">'+esc(powerDisplayText(reading.provider,"Provider tidak diketahui"))+' · '+esc(powerDisplayText(reading.scope,"Cakupan tidak diketahui"))+'</div></div>'+
    '<div><div class="text-[11px]" style="color:var(--text-3);">Daya saat ini</div><div class="text-[25px] font-extrabold tabular mt-0.5">'+watts+'</div></div>'+
    '<div class="grid grid-cols-2 gap-3 text-[12px]">'+
     '<div><div style="color:var(--text-3);">Hari ini</div><strong class="tabular">'+today+'</strong></div>'+
@@ -1015,9 +1048,13 @@ async function loadSystem(){
 }
 async function refreshAll() {
   try {
-    const results = await Promise.all([api("/api/overview"),api("/api/storage"),api("/api/network"),api("/api/services"),api("/api/processes")]);
+    const results = await Promise.all([
+      api("/api/overview"),api("/api/storage"),api("/api/network"),api("/api/services"),api("/api/processes"),
+      api("/api/power").catch(()=>({available:false,readings:[]}))
+    ]);
     renderOverview(results[0]); renderStorage(results[1].devices || []); renderOverviewStorage(results[1].devices || []);
     renderNetwork(results[2]); renderServices(results[3].services || []); renderProcesses(results[4].processes || [], "#overview-processes");
+    renderOverviewPower(results[5]);
   } catch(e) { $("#sidebar-led").classList.add("offline"); toast(e.message, true); }
 }
 const ROUTABLE_PAGES = new Set(["overview","storage","network","proxmox","proxmox-monitoring","lan","monitoring","files","services","processes","logs","terminal","apps","ai","databases","backups","users","settings"]);
