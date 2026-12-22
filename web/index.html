@@ -6,6 +6,11 @@
   <meta name="theme-color" content="#0B0E14" id="meta-theme-color" />
   <title>Nexthira Home</title>
   <meta name="description" content="Dashboard pribadi untuk memantau dan mengelola server rumah kamu dengan santai, rapi, hangat, dan cepat." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Nexthira" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/assets/app-icon.svg" />
   <link rel="stylesheet" href="/assets/feature-components.css?v=20261222-file-editor-ai-1">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css">
@@ -2044,6 +2049,13 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/markdown/markdown.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/searchcursor.min.js"></script>
-  <script src="/assets/app.js?v=20261222-file-editor-ai-1"></script>
+  <script src="/assets/app.js?v=20261222-gateway-agent-pwa-1"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/service-worker.js", { scope: "/" }).catch(() => {});
+      });
+    }
+  </script>
 </body>
 </html>
