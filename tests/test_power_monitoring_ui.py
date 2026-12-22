@@ -28,7 +28,7 @@ class PowerMonitoringUiTests(unittest.TestCase):
         self.assertIn('function powerDisplayText(value,fallback)', js)
         self.assertIn('powerDisplayText(data.message,"Setiap sensor ditampilkan terpisah.', js)
         self.assertNotIn('esc(data&&data.message?data.message:', js)
-        self.assertIn("Tidak ada sensor daya yang bisa dibaca di perangkat ini.", js)
+        self.assertIn("Tidak ada sensor daya aktual yang bisa dibaca.", js)
 
     def test_estimation_profile_controls_are_available(self):
         html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
