@@ -40,7 +40,7 @@ jobs:
           if (/id="login-view" class="[^"]*\bhidden\b/.test(html)) throw new Error("Login fallback must be visible before JavaScript starts");
           if (/id="toggle-password"[^>]*class="[^"]*\blogin-submit\b/.test(html)) throw new Error("Password toggle must not use the submit loading class");
           if (!/type="submit"[^>]*login-submit/.test(html)) throw new Error("Login submit loading class is missing");
-          if (!html.includes("/assets/app.js?v=20261222-proxmox-monitoring-1")) throw new Error("Startup script cache key was not bumped");
+          if (!html.includes("/assets/app.js?v=20261222-dialogs-snapshots-1")) throw new Error("Startup script cache key was not bumped");
           if (!html.includes("nexthira-auth-visibility-guard")) throw new Error("Login visibility fallback is missing");
           if (html.includes("/assets/app.css")) throw new Error("Legacy shell stylesheet must not be loaded");
           if (!html.includes("/assets/feature-components.css?v=20261222-preview-layout-2")) throw new Error("Feature component stylesheet is missing");
@@ -52,6 +52,18 @@ jobs:
           for (const page of ["proxmox", "proxmox-monitoring", "lan", "monitoring"]) { if (!html.includes(`id="page-${page}"`)) throw new Error(`Existing dashboard page ${page} is missing`); }
           if (!html.includes('data-page="proxmox-monitoring"') || !html.includes('data-sheet="proxmox-monitoring"')) throw new Error("Proxmox monitoring navigation is missing");
           if (!js.includes('"proxmox-monitoring"')) throw new Error("Proxmox monitoring route is missing");
+          if (/\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/.test(js)) throw new Error("Native browser dialogs must be replaced by NexthiraHome dialogs");
+          for (const id of ["dialog-modal", "proxmox-snapshot-modal", "proxmox-snapshot-form", "proxmox-snapshot-list"]) {
+            if (!html.includes(`id="${id}"`)) throw new Error(`Dashboard dialog or snapshot UI ${id} is missing`);
+          }
+          for (const helper of ["function dialogConfirm", "function dialogPrompt", "function dialogAlert"]) {
+            if (!js.includes(helper)) throw new Error(`Custom dialog helper ${helper} is missing`);
+          }
+          if (!js.includes("data-proxmox-snapshots") || !js.includes("data-proxmox-snapshot-action")) throw new Error("Proxmox snapshot controls are missing");
+          const proxmox = fs.readFileSync("nexthira_home/proxmox_manager.py", "utf8");
+          for (const route of ["list_guest_snapshots", "create_guest_snapshot", "delete_guest_snapshot", "rollback_guest_snapshot"]) {
+            if (!proxmox.includes(route)) throw new Error(`Proxmox snapshot route ${route} is missing`);
+          }
           const installer = fs.readFileSync("install.sh", "utf8");
           if (!installer.includes('systemctl restart "$APP_NAME"')) throw new Error("Systemd service restart is missing after install");
           NODE

@@ -15,7 +15,7 @@ A custom, lightweight homelab control panel for Armbian devices such as the HG68
 - SMART disk health checks and persistent mounts managed through a guarded /etc/fstab entry
 - Scheduled file and MariaDB/PostgreSQL backups with retention; system archive restore rejects overwrites and unsafe paths
 - Network diagnostics for ping, DNS resolution, default routes and resolver configuration
-- Multi-server Proxmox VE manager using API tokens, with QEMU/LXC inventory, resource usage and guest power actions
+- Multi-server Proxmox VE manager using API tokens, with QEMU/LXC inventory, guest power actions, and snapshot management
 - LAN device discovery for directly connected private IPv4 subnets (up to 256 addresses), including MAC/neighbor status and Wake-on-LAN
 - Persistent 30-second monitoring history, configurable thresholds and alert history
 - NexthiraHome update checker comparing the installed build with the GitHub main branch
@@ -77,12 +77,13 @@ Restart the service/launcher after changing configuration.
 
 ## Proxmox Manager
 
-Add one or more Proxmox VE servers from the dashboard using an HTTPS URL and a dedicated API token. NexthiraHome tests the connection before saving it, then reads cluster VM/LXC resources and can request start, shutdown, reboot, or force-stop actions.
+Add one or more Proxmox VE servers from the dashboard using an HTTPS URL and a dedicated API token. NexthiraHome tests the connection before saving it, then reads cluster VM/LXC resources and can request start, shutdown, reboot, or force-stop actions. The guest list also provides snapshot listing, creation, deletion, and rollback for QEMU VMs and LXC containers. Snapshot operations run as Proxmox tasks; check the Proxmox task log for completion or errors.
 
-- Use a dedicated Proxmox user/token with only the required audit and VM power-management privileges; do not use the root account token.
+- Use a dedicated Proxmox user/token with only the required audit, VM power-management, and snapshot privileges; do not use the root account token.
+- Inventory and snapshot listing require `VM.Audit`; guest power actions require `VM.PowerMgmt`; creating/deleting snapshots requires `VM.Snapshot`. Snapshot rollback requires `VM.Snapshot.Rollback` or `VM.Snapshot` depending on the installed Proxmox VE version. Assign only the additional privileges needed for the actions you plan to use.
 - Token secrets are stored in the NexthiraHome config directory in a file with mode 0600 (config directory mode 0700). Secrets are never returned to the browser.
 - TLS certificate verification is enabled by default. Disable it only for a self-signed certificate on a trusted network.
-- The API token must have the appropriate Proxmox ACL permissions for inventory and power actions.
+- The API token must have the appropriate Proxmox ACL permissions for the selected inventory, power, and snapshot actions. Snapshot storage must support snapshots; NexthiraHome does not create an external backup.
 
 ## Proxmox Monitoring
 

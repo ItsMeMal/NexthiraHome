@@ -1,6 +1,12 @@
 import unittest
 
-from nexthira_home.proxmox_manager import normalize_base_url, validate_token_id, _guest_row
+from nexthira_home.proxmox_manager import (
+    normalize_base_url,
+    validate_token_id,
+    validate_snapshot_name,
+    _guest_row,
+    _snapshot_rows,
+)
 
 
 class ProxmoxValidationTests(unittest.TestCase):
@@ -21,6 +27,26 @@ class ProxmoxValidationTests(unittest.TestCase):
         self.assertEqual(validate_token_id("root@pam!nexthira"), "root@pam!nexthira")
         with self.assertRaises(ValueError):
             validate_token_id("root@pam")
+
+
+    def test_validate_snapshot_name(self):
+        self.assertEqual(validate_snapshot_name("before-upgrade_1"), "before-upgrade_1")
+        for value in ("", "current", "../bad", "bad name", "x" * 41):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    validate_snapshot_name(value)
+
+    def test_snapshot_rows_normalize_and_skip_current_marker(self):
+        rows = _snapshot_rows([
+            {"name": "current", "description": "synthetic current state"},
+            {"name": "pre-upgrade", "description": "Before package update", "snaptime": "1766000000", "parent": "base", "vmstate": 0},
+            {"name": "invalid-time", "snaptime": "not-a-timestamp"},
+            None,
+        ])
+        self.assertEqual([row["name"] for row in rows], ["pre-upgrade", "invalid-time"])
+        self.assertEqual(rows[0]["snaptime"], 1766000000)
+        self.assertFalse(rows[0]["vmstate"])
+        self.assertIsNone(rows[1]["snaptime"])
 
     def test_guest_resource_is_normalized(self):
         connection = {"id": "0123456789abcdef", "label": "Homelab"}
