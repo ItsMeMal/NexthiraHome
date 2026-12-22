@@ -158,6 +158,20 @@ The Backup Center creates compressed file archives under `/var/backups/nexthira-
 
 Host metrics are stored in a local SQLite database under `/var/lib/nexthira-home` and sampled every 30 seconds. Alerts are generated on threshold crossings. Network diagnostics run local `ping`, `getent`, and `ip route` commands; they do not change firewall or interface configuration.
 
+
+## Power monitoring
+
+The Monitoring page reads supported Linux power sources without requiring an additional package:
+
+- The Linux hwmon interface exposes power sensor readings through power*_input values, expressed in microwatts. Each hardware sensor is shown separately.
+- Top-level Linux powercap energy_uj counters are sampled to calculate CPU/SoC-domain Watt and accumulated kWh. Nested counters are skipped to avoid overlapping package/core measurements.
+- Daily and monthly kWh values are accumulated only while NexthiraHome can sample the source. The monitoring history is stored locally in power.sqlite3.
+- Different sensors are never added together because their measurement scope may overlap or cover only part of the device.
+- Devices and kernels without readable power sensors show Sensor tidak tersedia. No guessed Watt values are displayed. Termux and ARM boards use the same discovery path, but availability depends on the device kernel and drivers.
+
+A reading is not guaranteed to represent whole-system wall power. A CPU/SoC energy counter covers that package; a hwmon reading covers only what its hardware driver reports. An external meter is still required to measure the complete device at the electrical outlet.
+
+
 ## NexthiraHome application update checker
 
 The System page compares the installed source commit (recorded by `install.sh`) with the latest commit on the repository's `main` branch. When an update is available, the dashboard shows the update command. It does not pull code or restart services automatically.

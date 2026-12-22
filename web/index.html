@@ -1575,6 +1575,20 @@
         </div>
 
         <div id="monitor-stat-grid" class="grid grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
+        <div class="card p-5 sm:p-6 space-y-4">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 class="font-bold text-[16px]">Pemakaian listrik</h2>
+              <p class="text-[12px] mt-0.5" style="color:var(--text-3);">Pembacaan Watt dan akumulasi energi dari sensor yang tersedia di perangkat ini.</p>
+            </div>
+            <span id="power-monitor-status" class="pill pill-muted">Memeriksa sensor</span>
+          </div>
+          <div id="power-monitor-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            <div class="rounded-2xl p-4 text-[13px]" style="background:var(--surface-2);color:var(--text-3);">Mendeteksi sumber pembacaan daya…</div>
+          </div>
+          <p id="power-monitor-note" class="text-[11.5px]" style="color:var(--text-3);">Cakupan pengukuran mengikuti sensor dan driver. Sensor yang berbeda tidak dijumlahkan untuk menghindari hitung ganda.</p>
+        </div>
+
 
         <div class="card p-5 sm:p-6 space-y-3">
           <div class="flex flex-wrap justify-between gap-2 text-[12.5px]">
@@ -2087,7 +2101,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/markdown/markdown.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/searchcursor.min.js"></script>
-  <script src="/assets/app.js?v=20261222-gateway-agent-pwa-1"></script>
+  <script src="/assets/app.js?v=20261222-power-monitoring-1"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {

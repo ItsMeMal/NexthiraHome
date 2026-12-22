@@ -56,6 +56,7 @@ The System page shows each capability, its availability, and the reason when it 
 | Database Manager | Current adapter: Debian-family + APT + systemd | Disabled |
 | Docker App Store | Existing Docker runtime; automatic install currently requires Debian-family + APT + systemd | Disabled |
 | Host reboot / shutdown | Root plus systemd or OpenRC | Disabled |
+| Power readings | Linux powercap / hwmon sensors when exposed by the kernel | Only when readable sensors are exposed; otherwise unavailable |
 | File manager | Restricted by filesystem permissions | Restricted to the Termux user's home directory |
 | Backup / restore | Writable configured paths | Termux-owned application paths |
 

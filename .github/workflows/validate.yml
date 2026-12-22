@@ -50,6 +50,8 @@ jobs:
           if (!html.includes("@media (max-width: 1023px)")) throw new Error("Responsive navigation breakpoint is missing");
           if (!html.includes("showStartupError")) throw new Error("Startup error reporting is missing");
           for (const page of ["proxmox", "proxmox-monitoring", "lan", "monitoring", "ai"]) { if (!html.includes(`id="page-${page}"`)) throw new Error(`Existing dashboard page ${page} is missing`); }
+          for (const id of ["power-monitor-status", "power-monitor-grid", "power-monitor-note"]) { if (!html.includes(`id="${id}"`)) throw new Error(`Power monitoring UI ${id} is missing`); }
+          if (!js.includes('api("/api/power")') || !fs.existsSync("nexthira_home/power_monitoring.py")) throw new Error("Power monitoring backend or frontend is missing");
           if (!html.includes('data-page="proxmox-monitoring"') || !html.includes('data-sheet="proxmox-monitoring"')) throw new Error("Proxmox monitoring navigation is missing");
           if (!js.includes('"proxmox-monitoring"')) throw new Error("Proxmox monitoring route is missing");
           if (/\b(?:window\.)?(?:alert|confirm|prompt)\s*\(/.test(js)) throw new Error("Native browser dialogs must be replaced by NexthiraHome dialogs");
