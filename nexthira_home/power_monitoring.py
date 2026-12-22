@@ -67,7 +67,7 @@ def detect_auto_power_profile() -> dict[str, Any] | None:
         _read_text(DEVICE_TREE_ROOT / "compatible") or "",
         _read_text(CPUINFO_FILE) or "",
     ]
-    identity = " ".join(identity_parts).replace("\\x00", " ").lower()
+    identity = " ".join(identity_parts).replace("\x00", " ").lower()
 
     if any(token in identity for token in ("hg680p", "s905x", "gxl_p212")):
         profile = dict(AUTO_POWER_PROFILES["amlogic-s905x-reference"])
