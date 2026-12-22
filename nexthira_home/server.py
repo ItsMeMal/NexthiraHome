@@ -257,6 +257,19 @@ def list_users() -> list[dict[str, Any]]:
 async def index():
     return FileResponse(WEB / "index.html")
 
+@app.get("/manifest.webmanifest")
+async def app_manifest():
+    return FileResponse(WEB / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@app.get("/service-worker.js")
+async def app_service_worker():
+    return FileResponse(
+        WEB / "service-worker.js",
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"},
+    )
+
 
 @app.get("/api/session")
 async def session(request: Request):
@@ -784,7 +797,7 @@ from .network_diagnostics import build_network_router
 from .monitoring import build_monitoring_router, register_monitor
 from .app_updates import build_update_router
 from .app_store import build_app_store_router
-from .ai_assistant import build_ai_router
+from .ai_assistant import build_ai_router, build_ai_gateway_router
 
 app.include_router(build_storage_router(require_auth, require_post_origin, json_body))
 app.include_router(build_backup_router(require_auth, require_post_origin, json_body))
@@ -793,6 +806,7 @@ app.include_router(build_monitoring_router(require_auth, require_post_origin, js
 app.include_router(build_update_router(require_auth))
 app.include_router(build_app_store_router(require_auth, require_post_origin, json_body))
 app.include_router(build_ai_router(require_auth, require_post_origin, json_body))
+app.include_router(build_ai_gateway_router())
 
 from .proxmox_manager import build_proxmox_router
 from .proxmox_monitoring import build_proxmox_monitoring_router

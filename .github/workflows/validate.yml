@@ -40,7 +40,7 @@ jobs:
           if (/id="login-view" class="[^"]*\bhidden\b/.test(html)) throw new Error("Login fallback must be visible before JavaScript starts");
           if (/id="toggle-password"[^>]*class="[^"]*\blogin-submit\b/.test(html)) throw new Error("Password toggle must not use the submit loading class");
           if (!/type="submit"[^>]*login-submit/.test(html)) throw new Error("Login submit loading class is missing");
-          if (!html.includes("/assets/app.js?v=20261222-file-editor-ai-1")) throw new Error("Startup script cache key was not bumped");
+          if (!html.includes("/assets/app.js?v=20261222-gateway-agent-pwa-1")) throw new Error("Startup script cache key was not bumped");
           if (!html.includes("nexthira-auth-visibility-guard")) throw new Error("Login visibility fallback is missing");
           if (html.includes("/assets/app.css")) throw new Error("Legacy shell stylesheet must not be loaded");
           if (!html.includes("/assets/feature-components.css?v=20261222-file-editor-ai-1")) throw new Error("Feature component stylesheet is missing");
@@ -69,6 +69,18 @@ jobs:
           const editor = fs.readFileSync("nexthira_home/file_editor.py", "utf8");
           if (!editor.includes("_create_backup") || !editor.includes("MAX_BACKUPS_PER_FILE")) throw new Error("Automatic file backups are missing");
           const ai = fs.readFileSync("nexthira_home/ai_assistant.py", "utf8");
+          const manifest = JSON.parse(fs.readFileSync("web/manifest.webmanifest", "utf8"));
+          if (manifest.display !== "standalone" || !manifest.start_url || !manifest.icons?.length) throw new Error("PWA manifest is incomplete");
+          if (!fs.existsSync("web/app-icon.svg") || !fs.existsSync("web/app-icon-192.png") || !fs.existsSync("web/service-worker.js")) throw new Error("PWA icon or service worker is missing");
+          if (!manifest.icons.some(icon => icon.sizes === "192x192" && icon.src === "/assets/app-icon-192.png")) throw new Error("PWA 192px icon is missing from the manifest");
+          const worker = fs.readFileSync("web/service-worker.js", "utf8");
+          if (!worker.includes('url.pathname.startsWith("/api/")') || !worker.includes('url.pathname.startsWith("/v1/")')) throw new Error("PWA worker must bypass API and Gateway caching");
+          for (const route of ["build_ai_gateway_router", "/v1/models", "/v1/chat/completions", "/providers", "/gateway/keys", "/deployments/{proposal_id}/approve"]) {
+            if (!ai.includes(route) && !fs.readFileSync("nexthira_home/server.py", "utf8").includes(route)) throw new Error("AI Gateway route " + route + " is missing");
+          }
+          for (const helper of ["_verify_gateway_key", "complete_agent_chat", "approve_app_install", "_validate_resolved_target"]) {
+            if (!ai.includes(helper)) throw new Error("AI Gateway helper " + helper + " is missing");
+          }
           for (const guard of ["public_config", "validate_base_url", "build_ai_router", "SYSTEM_PROMPT"]) {
             if (!ai.includes(guard)) throw new Error(`AI backend component ${guard} is missing`);
           }

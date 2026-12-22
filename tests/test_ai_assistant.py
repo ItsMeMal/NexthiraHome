@@ -70,5 +70,86 @@ class AIAssistantTests(unittest.TestCase):
         self.assertNotIn("Authorization", request.headers)
 
 
+    def test_multiple_providers_and_default_route(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "ai.json"
+            with patch.object(ai_assistant, "CONFIG_PATH", path):
+                ai_assistant.save_config({
+                    "base_url": "https://api-one.example/v1",
+                    "model": "model-one",
+                    "api_key": "first-secret",
+                })
+                ai_assistant.save_provider({
+                    "id": "secondary",
+                    "name": "Secondary",
+                    "base_url": "https://api-two.example/v1",
+                    "model": "model-two",
+                    "api_key": "second-secret",
+                })
+                self.assertEqual([item["id"] for item in ai_assistant.public_providers()], ["default", "secondary"])
+                ai_assistant.set_default_provider("secondary")
+                self.assertEqual(ai_assistant.public_config()["provider_id"], "secondary")
+                self.assertEqual(ai_assistant._route_provider_ids("nexthira/default"), ["secondary", "default"])
+                ai_assistant.delete_provider("default")
+                self.assertEqual([item["id"] for item in ai_assistant.public_providers()], ["secondary"])
+
+    def test_gateway_key_is_hashed_and_revocable(self):
+        from starlette.requests import Request
+
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "ai.json"
+            with patch.object(ai_assistant, "CONFIG_PATH", path):
+                created = ai_assistant.create_gateway_key("Nolthira Agent")
+                stored = json.loads(path.read_text(encoding="utf-8"))
+                self.assertNotIn(created["key"], path.read_text(encoding="utf-8"))
+                self.assertEqual(stored["gateway_keys"][0]["hash"], __import__("hashlib").sha256(created["key"].encode()).hexdigest())
+                request = Request({
+                    "type": "http",
+                    "method": "GET",
+                    "path": "/v1/models",
+                    "query_string": b"",
+                    "headers": [(b"authorization", ("Bearer " + created["key"]).encode())],
+                })
+                ai_assistant._verify_gateway_key(request)
+                ai_assistant.delete_gateway_key(created["id"])
+                with self.assertRaises(HTTPException):
+                    ai_assistant._verify_gateway_key(request)
+
+    def test_ai_agent_prepares_install_only_until_approval(self):
+        class PortProbe:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def bind(self, *_args):
+                return None
+
+        ai_assistant._PENDING_DEPLOYMENTS.clear()
+        with patch.object(ai_assistant.app_store, "docker_runtime", return_value={"running": True, "architecture": "amd64"}), \
+             patch.object(ai_assistant.app_store, "app_compatibility", return_value={"compatible": True, "reason": ""}), \
+             patch.object(ai_assistant.app_store, "installed_apps", return_value=[]), \
+             patch("nexthira_home.ai_assistant.socket.socket", return_value=PortProbe()):
+            planned = ai_assistant._run_agent_tool("prepare_app_install", {"app_id": "uptime-kuma", "port": 32001})
+        proposal = planned["proposal"]
+        self.assertTrue(planned["approval_required"])
+        self.assertEqual(proposal["app_id"], "uptime-kuma")
+        self.assertEqual(proposal["port"], 32001)
+        with patch.object(ai_assistant.app_store, "start_app_install", return_value={"id": "op123", "status": "running"}) as install:
+            result = ai_assistant.approve_app_install(proposal["id"])
+        self.assertEqual(result["id"], "op123")
+        install.assert_called_once_with("uptime-kuma", {"port": 32001, "location": "system"})
+        self.assertEqual(ai_assistant.pending_deployments(), [])
+
+    def test_provider_dns_resolution_rejects_link_local_targets(self):
+        answer = [(2, 1, 6, "", ("169.254.169.254", 443))]
+        with patch("nexthira_home.ai_assistant.socket.getaddrinfo", return_value=answer):
+            with self.assertRaises(ai_assistant.ProviderFailure):
+                ai_assistant._validate_resolved_target({
+                    "base_url": "https://provider.example/v1",
+                    "model": "model",
+                    "api_key": "",
+                })
+
+
 if __name__ == "__main__":
     unittest.main()

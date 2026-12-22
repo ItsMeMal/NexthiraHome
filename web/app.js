@@ -1,6 +1,6 @@
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
-const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL", proxmoxMonitoring: null, proxmoxSnapshotTarget: null, fileEditor: null, aiMessages: [], aiConfig: null, aiBusy: false };
+const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL", proxmoxMonitoring: null, proxmoxSnapshotTarget: null, fileEditor: null, aiMessages: [], aiConfig: null, aiBusy: false, aiProviders: [], aiGatewayKeys: [], aiDeployments: [], aiGatewayNewKey: "" };
 
 function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
 
@@ -590,6 +590,16 @@ async function sendFileToAI() {
   $("#ai-chat-input").value = "Bantu analisis file " + name + ". Jelaskan fungsinya dan beri saran perbaikan tanpa mengubah file secara otomatis.\n\nIsi file:\n" + content;
   $("#ai-chat-input").focus();
 }
+function renderAIGateway() {
+  const endpoint = $("#ai-gateway-endpoint");
+  if (endpoint) endpoint.textContent = location.origin + "/v1";
+  const count = $("#ai-provider-count");
+  if (count) count.textContent = state.aiProviders.length + " provider";
+  const providerList = $("#ai-provider-list");
+  if (providerList) providerList.innerHTML = state.aiProviders.map(provider => '<div class="rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2" style="border-color:var(--line-soft);"><div class="min-w-0"><div class="flex flex-wrap items-center gap-2"><strong class="text-[12px]">'+esc(provider.name)+'</strong>'+(provider.default?'<span class="pill pill-ok">Default</span>':'')+'<span class="pill pill-muted">'+esc(provider.id)+'</span></div><p class="text-[11px] mt-1 truncate" style="color:var(--text-3);">'+esc(provider.model)+' · '+esc(provider.base_url)+'</p><p class="text-[10px] mt-1" style="color:var(--text-3);">'+(provider.api_key_configured?'API key tersimpan':'Tanpa API key')+'</p></div><div class="flex items-center gap-2">'+(provider.default?'':'<button type="button" class="btn btn-sm" data-ai-provider-default="'+esc(provider.id)+'">Jadikan default</button>')+'<button type="button" class="btn btn-sm" data-ai-provider-delete="'+esc(provider.id)+'">Hapus</button></div></div>').join("") || '<p class="text-[12px]" style="color:var(--text-3);">Belum ada provider terdaftar.</p>';
+  const keyList = $("#ai-gateway-key-list");
+  if (keyList) keyList.innerHTML = state.aiGatewayKeys.map(key => '<div class="rounded-xl border p-3 flex items-center justify-between gap-2" style="border-color:var(--line-soft);"><div class="min-w-0"><strong class="block text-[12px]">'+esc(key.name)+'</strong><span class="text-[10px]" style="color:var(--text-3);">••••'+esc(key.last_four)+' · '+esc(key.created_at||"")+'</span></div><button type="button" class="btn btn-sm" data-ai-gateway-key-delete="'+esc(key.id)+'">Cabut key</button></div>').join("") || '<p class="text-[12px]" style="color:var(--text-3);">Belum ada API key.</p>';
+}
 function renderAIChat() {
   const target = $("#ai-chat-messages");
   if (!target) return;
@@ -597,9 +607,21 @@ function renderAIChat() {
     const user = message.role === "user";
     return '<div class="ai-message '+(user?"user":"assistant")+'"><span class="ai-message-label">'+(user?"Kamu":"Nexthira AI")+'</span><div class="ai-message-body">'+esc(message.content)+'</div></div>';
   });
-  target.innerHTML = rows.join("") || '<div class="ai-chat-empty"><strong>Asisten homelab siap membantu.</strong><span>Tanyakan Docker, Linux, Proxmox, jaringan, atau konfigurasi server.</span></div>';
+  const proposals = state.aiDeployments.map(item => '<div class="rounded-xl border p-3 space-y-2" style="border-color:var(--line-soft);background:var(--surface-2);"><div class="flex items-center justify-between gap-2"><strong class="text-[12px]">Proposal deploy: '+esc(item.name)+'</strong><span class="pill pill-warn">Menunggu persetujuan</span></div><p class="text-[11px]" style="color:var(--text-2);">'+esc(item.description)+'</p><div class="text-[11px] font-mono" style="color:var(--text-3);">App: '+esc(item.app_id)+' · Port: '+esc(item.port)+' · Data: '+esc(item.storage)+'</div><button type="button" class="btn btn-primary btn-sm" data-ai-deploy-approve="'+esc(item.id)+'">Setujui & deploy</button><p class="text-[10px]" style="color:var(--text-3);">Proposal kedaluwarsa otomatis setelah 15 menit.</p></div>').join("");
+  target.innerHTML = (rows.join("") || '<div class="ai-chat-empty"><strong>Asisten homelab siap membantu.</strong><span>Tanyakan Docker, Linux, Proxmox, jaringan, atau konfigurasi server.</span></div>') + proposals;
   target.scrollTop = target.scrollHeight;
 }
+async function loadAIGateway() {
+  const [providers, keys, deployments] = await Promise.all([
+    api("/api/ai/providers"), api("/api/ai/gateway/keys"), api("/api/ai/deployments")
+  ]);
+  state.aiProviders = providers.providers || [];
+  state.aiGatewayKeys = keys.keys || [];
+  state.aiDeployments = deployments.pending || [];
+  renderAIGateway();
+  renderAIChat();
+}
+
 async function loadAI() {
   const config = await api("/api/ai/config");
   state.aiConfig = config;
@@ -609,18 +631,19 @@ async function loadAI() {
   $("#ai-api-key-hint").textContent = config.api_key_configured ? "API key tersimpan di server. Kosongkan untuk mempertahankannya." : "Belum ada API key tersimpan. Untuk Ollama lokal, API key bisa dikosongkan.";
   $("#ai-status").textContent = config.configured ? (config.api_key_configured ? "Provider siap · API key tersimpan" : "Provider siap · tanpa API key") : "Belum dikonfigurasi";
   $("#ai-status").className = "pill " + (config.configured ? "pill-ok" : "pill-warn");
-  renderAIChat();
+  await loadAIGateway();
 }
 async function saveAIConfig(event) {
   event.preventDefault();
   const button = $("#ai-config-save"); button.disabled = true;
   try {
-    const config = await api("/api/ai/config",{method:"POST",body:{base_url:$("#ai-base-url").value.trim(),model:$("#ai-model").value.trim(),api_key:$("#ai-api-key").value,clear_api_key:$("#ai-clear-key").checked}});
+    const config = await api("/api/ai/config",{method:"POST",body:{base_url:$("#ai-base-url").value.trim(),model:$("#ai-model").value.trim(),api_key:$("#ai-api-key").value,clear_api_key:$("#ai-clear-key").checked,provider_id:state.aiConfig?.provider_id||"default",provider_name:state.aiConfig?.provider_name||"Default"}});
     state.aiConfig = config;
     $("#ai-api-key").value = ""; $("#ai-clear-key").checked = false;
     $("#ai-api-key-hint").textContent = config.api_key_configured ? "API key tersimpan di server. Kosongkan untuk mempertahankannya." : "Tanpa API key.";
     $("#ai-status").textContent = config.configured ? "Provider tersimpan" : "Belum dikonfigurasi";
     $("#ai-status").className = "pill " + (config.configured ? "pill-ok" : "pill-warn");
+    await loadAIGateway();
     toast("Konfigurasi AI tersimpan.");
   } catch(error) { toast(error.message,true); }
   finally { button.disabled = false; }
@@ -637,6 +660,7 @@ async function sendAIMessage(event) {
   try {
     const result = await api("/api/ai/chat",{method:"POST",body:{messages:state.aiMessages}});
     state.aiMessages.push({role:"assistant",content:result.message});
+    (result.pending_deployments||[]).forEach(item=>{if(!state.aiDeployments.some(existing=>existing.id===item.id))state.aiDeployments.push(item);});
     $("#ai-status").textContent = "Terhubung · " + (result.model || state.aiConfig.model);
     $("#ai-status").className = "pill pill-ok";
   } catch(error) {
@@ -1782,4 +1806,47 @@ $("#ai-config-form").addEventListener("submit",saveAIConfig);
 $("#ai-chat-form").addEventListener("submit",sendAIMessage);
 $("#ai-chat-input").addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();sendAIMessage();}});
 $("#ai-chat-reset").addEventListener("click",resetAIChat);
+
+$("#ai-provider-add-form").addEventListener("submit",async event=>{
+  event.preventDefault();
+  const button=event.currentTarget.querySelector('button[type="submit"]');button.disabled=true;
+  try{
+    await api("/api/ai/providers",{method:"POST",body:{id:$("#ai-provider-id").value.trim(),name:$("#ai-provider-name").value.trim(),base_url:$("#ai-provider-url").value.trim(),model:$("#ai-provider-model").value.trim(),api_key:$("#ai-provider-key").value}});
+    event.currentTarget.reset();await loadAIGateway();toast("Provider ditambahkan.");
+  }catch(error){toast(error.message,true);}finally{button.disabled=false;}
+});
+$("#ai-provider-list").addEventListener("click",async event=>{
+  const makeDefault=event.target.closest("[data-ai-provider-default]");
+  const remove=event.target.closest("[data-ai-provider-delete]");
+  try{
+    if(makeDefault){await api("/api/ai/providers/"+encodeURIComponent(makeDefault.dataset.aiProviderDefault)+"/default",{method:"POST",body:{}});await loadAI();toast("Provider default diubah.");}
+    else if(remove){if(!await dialogConfirm("Hapus provider "+remove.dataset.aiProviderDelete+" dari Gateway?"))return;await api("/api/ai/providers/"+encodeURIComponent(remove.dataset.aiProviderDelete),{method:"DELETE"});await loadAI();toast("Provider dihapus.");}
+  }catch(error){toast(error.message,true);}
+});
+$("#ai-gateway-key-form").addEventListener("submit",async event=>{
+  event.preventDefault();const button=event.currentTarget.querySelector('button[type="submit"]');button.disabled=true;
+  try{
+    const result=await api("/api/ai/gateway/keys",{method:"POST",body:{name:$("#ai-gateway-key-name").value.trim()}});
+    $("#ai-gateway-key-name").value="";$("#ai-gateway-key-once").textContent=result.key;$("#ai-gateway-key-result").classList.remove("hidden");
+    state.aiGatewayNewKey=result.key;await loadAIGateway();toast("API key dibuat. Salin sebelum meninggalkan halaman.");
+  }catch(error){toast(error.message,true);}finally{button.disabled=false;}
+});
+$("#ai-gateway-copy-endpoint").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(location.origin+"/v1");toast("Endpoint disalin.");}catch(_){toast("Clipboard tidak tersedia.",true);}});
+$("#ai-gateway-copy-key").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(state.aiGatewayNewKey);toast("API key disalin.");}catch(_){toast("Clipboard tidak tersedia.",true);}});
+$("#ai-gateway-key-list").addEventListener("click",async event=>{
+  const remove=event.target.closest("[data-ai-gateway-key-delete]");if(!remove)return;
+  if(!await dialogConfirm("Cabut API key ini? Client yang menggunakannya akan kehilangan akses."))return;
+  try{await api("/api/ai/gateway/keys/"+encodeURIComponent(remove.dataset.aiGatewayKeyDelete),{method:"DELETE"});await loadAIGateway();toast("API key dicabut.");}catch(error){toast(error.message,true);}
+});
+$("#ai-chat-messages").addEventListener("click",async event=>{
+  const approve=event.target.closest("[data-ai-deploy-approve]");if(!approve)return;
+  approve.disabled=true;approve.textContent="Memulai deployment…";
+  try{
+    const result=await api("/api/ai/deployments/"+encodeURIComponent(approve.dataset.aiDeployApprove)+"/approve",{method:"POST",body:{}});
+    state.aiDeployments=state.aiDeployments.filter(item=>item.id!==approve.dataset.aiDeployApprove);
+    state.aiMessages.push({role:"assistant",content:"Persetujuan diterima. Operasi instalasi dimulai dengan ID "+(result.operation?.id||"tidak tersedia")+". Pantau progresnya di App Store."});
+    renderAIChat();toast("Deployment dimulai. Pantau status di App Store.");
+  }catch(error){approve.disabled=false;approve.textContent="Setujui & deploy";toast(error.message,true);}
+});
+
 
