@@ -82,7 +82,8 @@ class PowerMonitoringTests(unittest.TestCase):
             status = power_monitoring.read_power_status()
         self.assertFalse(status["available"])
         self.assertEqual(status["readings"], [])
-        self.assertIn("tidak mengekspos", status["message"])
+        self.assertEqual(status["mode"], "unavailable")
+        self.assertIn("Sensor daya tidak tersedia", status["message"])
 
     def test_instantaneous_sensor_does_not_extrapolate_across_long_gaps(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -97,6 +98,90 @@ class PowerMonitoringTests(unittest.TestCase):
                 status = power_monitoring.read_power_status(now + 600)
             self.assertEqual(status["readings"][0]["energy_kwh"], 0.0)
 
+
+    def test_cpu_load_estimate_calculates_watts_and_accumulates_energy(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            db_path = Path(temporary) / "power.sqlite3"
+            now = time.time()
+            with patch.object(power_monitoring, "DB_FILE", db_path), \
+                 patch.object(power_monitoring, "discover_power_sources", return_value=[]), \
+                 patch.object(power_monitoring.psutil, "cpu_percent", return_value=50.0):
+                config = power_monitoring.save_estimate_config(True, 2.0, 10.0)
+                self.assertTrue(config["enabled"])
+                power_monitoring.record_power_sample(now)
+                power_monitoring.record_power_sample(now + 30)
+                status = power_monitoring.read_power_status(now + 30)
+
+            self.assertEqual(status["mode"], "estimated")
+            self.assertTrue(status["available"])
+            self.assertEqual(len(status["readings"]), 1)
+            reading = status["readings"][0]
+            self.assertAlmostEqual(reading["watts"], 6.0, places=2)
+            self.assertAlmostEqual(reading["energy_kwh"], 0.00005, places=7)
+            self.assertIn("estimasi", status["message"].lower())
+
+    def test_estimation_is_disabled_until_a_profile_is_configured(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            db_path = Path(temporary) / "power.sqlite3"
+            with patch.object(power_monitoring, "DB_FILE", db_path), \
+                 patch.object(power_monitoring, "discover_power_sources", return_value=[]):
+                status = power_monitoring.read_power_status()
+            self.assertFalse(status["available"])
+            self.assertFalse(status["estimate_config"]["enabled"])
+            self.assertFalse(status["estimate_config"]["configured"])
+            self.assertEqual(status["readings"], [])
+
+    def test_estimation_profile_validation_requires_ordered_values(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            db_path = Path(temporary) / "power.sqlite3"
+            with patch.object(power_monitoring, "DB_FILE", db_path):
+                with self.assertRaisesRegex(ValueError, "lebih besar"):
+                    power_monitoring.save_estimate_config(True, 8.0, 8.0)
+                with self.assertRaisesRegex(ValueError, "Isi daya idle"):
+                    power_monitoring.save_estimate_config(True, None, None)
+                with self.assertRaisesRegex(ValueError, "5000"):
+                    power_monitoring.save_estimate_config(True, 2.0, 5001.0)
+
+    def test_estimation_does_not_accumulate_while_disabled(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            db_path = Path(temporary) / "power.sqlite3"
+            now = time.time()
+            with patch.object(power_monitoring, "DB_FILE", db_path), \
+                 patch.object(power_monitoring, "discover_power_sources", return_value=[]), \
+                 patch.object(power_monitoring.psutil, "cpu_percent", return_value=50.0):
+                power_monitoring.save_estimate_config(True, 2.0, 10.0)
+                power_monitoring.record_power_sample(now)
+                power_monitoring.save_estimate_config(False, 2.0, 10.0)
+                power_monitoring.save_estimate_config(True, 2.0, 10.0)
+                power_monitoring.record_power_sample(now + 30)
+                status = power_monitoring.read_power_status(now + 30)
+
+            self.assertEqual(status["mode"], "estimated")
+            self.assertEqual(status["readings"][0]["energy_kwh"], 0.0)
+
+    def test_real_hardware_sensor_takes_precedence_over_estimation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            db_path = Path(temporary) / "power.sqlite3"
+            now = time.time()
+            source = self._source(1_000_000_000)
+            sources = []
+            with patch.object(power_monitoring, "DB_FILE", db_path), \
+                 patch.object(power_monitoring, "discover_power_sources", side_effect=lambda: sources), \
+                 patch.object(power_monitoring.psutil, "cpu_percent", return_value=50.0):
+                power_monitoring.save_estimate_config(True, 2.0, 10.0)
+                power_monitoring.record_power_sample(now)
+                sources.append(source)
+                source["raw_value"] = 1_600_000_000
+                power_monitoring.record_power_sample(now + 30)
+                measured = power_monitoring.read_power_status(now + 30)
+                sources.clear()
+                power_monitoring.record_power_sample(now + 60)
+                estimated = power_monitoring.read_power_status(now + 60)
+
+            self.assertEqual(measured["mode"], "measured")
+            self.assertEqual(measured["readings"][0]["provider"], "Test provider")
+            self.assertEqual(estimated["mode"], "estimated")
+            self.assertEqual(estimated["readings"][0]["energy_kwh"], 0.0)
 
 if __name__ == "__main__":
     unittest.main()

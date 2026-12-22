@@ -804,7 +804,7 @@ app.include_router(build_storage_router(require_auth, require_post_origin, json_
 app.include_router(build_backup_router(require_auth, require_post_origin, json_body))
 app.include_router(build_network_router(require_auth, require_post_origin, json_body))
 app.include_router(build_monitoring_router(require_auth, require_post_origin, json_body))
-app.include_router(build_power_router(require_auth))
+app.include_router(build_power_router(require_auth, require_post_origin, json_body))
 app.include_router(build_update_router(require_auth))
 app.include_router(build_app_store_router(require_auth, require_post_origin, json_body))
 app.include_router(build_ai_router(require_auth, require_post_origin, json_body))

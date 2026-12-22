@@ -4,6 +4,9 @@ import asyncio
 import os
 import sqlite3
 import time
+import math
+
+import psutil
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
@@ -131,6 +134,13 @@ def _open_database(path: Path) -> sqlite3.Connection:
         );
         CREATE INDEX IF NOT EXISTS idx_power_samples_source_ts
             ON power_samples(source_id, ts);
+        CREATE TABLE IF NOT EXISTS power_estimate_config (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            enabled INTEGER NOT NULL DEFAULT 0,
+            idle_watts REAL,
+            peak_watts REAL,
+            updated_at REAL NOT NULL
+        );
     """)
     return db
 
@@ -151,14 +161,218 @@ def connect() -> sqlite3.Connection:
     raise RuntimeError(f"Power monitoring storage is unavailable: {last_error}")
 
 
+def get_estimate_config() -> dict[str, Any]:
+    db = connect()
+    try:
+        row = db.execute("SELECT enabled,idle_watts,peak_watts FROM power_estimate_config WHERE id=1").fetchone()
+        if row is None:
+            return {"enabled": False, "configured": False, "idle_watts": None, "peak_watts": None}
+        idle = float(row["idle_watts"]) if row["idle_watts"] is not None else None
+        peak = float(row["peak_watts"]) if row["peak_watts"] is not None else None
+        configured = idle is not None and peak is not None and 0 <= idle < peak <= 5000
+        return {
+            "enabled": bool(row["enabled"]),
+            "configured": configured,
+            "idle_watts": idle,
+            "peak_watts": peak,
+        }
+    finally:
+        db.close()
+
+
+def save_estimate_config(enabled: Any, idle_watts: Any, peak_watts: Any) -> dict[str, Any]:
+    if not isinstance(enabled, bool):
+        raise ValueError("Status mode estimasi harus berupa boolean.")
+
+    def parse_watts(value: Any, label: str) -> float | None:
+        if value is None or value == "":
+            return None
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"Nilai {label} tidak valid.")
+        if not math.isfinite(number) or number < 0 or number > 5000:
+            raise ValueError(f"{label} harus berada di antara 0 dan 5000 Watt.")
+        return number
+
+    idle = parse_watts(idle_watts, "daya idle")
+    peak = parse_watts(peak_watts, "daya maksimum")
+    if (idle is None) != (peak is None):
+        raise ValueError("Isi kedua nilai daya, atau kosongkan keduanya.")
+    if enabled and (idle is None or peak is None):
+        raise ValueError("Isi daya idle dan daya maksimum untuk mengaktifkan estimasi.")
+    if idle is not None and peak is not None and peak <= idle:
+        raise ValueError("Daya maksimum harus lebih besar daripada daya idle.")
+
+    db = connect()
+    try:
+        db.execute(
+            """
+            INSERT INTO power_estimate_config(id,enabled,idle_watts,peak_watts,updated_at)
+            VALUES(1,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET
+                enabled=excluded.enabled,
+                idle_watts=excluded.idle_watts,
+                peak_watts=excluded.peak_watts,
+                updated_at=excluded.updated_at
+            """,
+            (int(enabled), idle, peak, time.time()),
+        )
+        db.execute(
+            "UPDATE power_state SET last_watts=NULL,last_ts=NULL WHERE source_id=?",
+            ("estimate:cpu-load-profile",),
+        )
+        db.commit()
+    finally:
+        db.close()
+    return get_estimate_config()
+
+
+def record_estimated_power_sample(now: float | None = None, cpu_percent: float | None = None) -> int:
+    timestamp = float(time.time() if now is None else now)
+    config = get_estimate_config()
+    if not config["enabled"] or not config["configured"]:
+        return 0
+
+    if cpu_percent is None:
+        try:
+            cpu_percent = float(psutil.cpu_percent(interval=0.1))
+        except Exception:
+            return 0
+    try:
+        load = float(cpu_percent)
+    except (TypeError, ValueError):
+        return 0
+    if not math.isfinite(load):
+        return 0
+    load = max(0.0, min(100.0, load))
+    idle = float(config["idle_watts"])
+    peak = float(config["peak_watts"])
+    watts = idle + ((peak - idle) * load / 100.0)
+
+    source_id = "estimate:cpu-load-profile"
+    db = connect()
+    try:
+        state = db.execute(
+            "SELECT * FROM power_state WHERE source_id=?", (source_id,)
+        ).fetchone()
+        previous_watts = float(state["last_watts"]) if state and state["last_watts"] is not None else None
+        previous_ts = float(state["last_ts"]) if state and state["last_ts"] is not None else None
+        total_wh = float(state["total_wh"]) if state else 0.0
+        first_seen = float(state["first_seen"]) if state else timestamp
+        delta_wh = 0.0
+        if previous_watts is not None and previous_ts is not None:
+            elapsed = timestamp - previous_ts
+            if 0 < elapsed <= SAMPLE_INTERVAL * 4:
+                delta_wh = ((previous_watts + watts) / 2) * elapsed / 3600
+        total_wh += delta_wh
+
+        db.execute(
+            """
+            INSERT INTO power_state(
+                source_id,label,provider,kind,scope,last_value,last_watts,
+                last_ts,total_wh,first_seen,last_seen
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(source_id) DO UPDATE SET
+                label=excluded.label,
+                provider=excluded.provider,
+                kind=excluded.kind,
+                scope=excluded.scope,
+                last_value=excluded.last_value,
+                last_watts=excluded.last_watts,
+                last_ts=excluded.last_ts,
+                total_wh=excluded.total_wh,
+                last_seen=excluded.last_seen
+            """,
+            (
+                source_id,
+                "Estimasi konsumsi perangkat",
+                "Estimasi software · beban CPU",
+                "software_estimate",
+                "Perangkat · profil daya manual (estimasi)",
+                load,
+                watts,
+                timestamp,
+                total_wh,
+                first_seen,
+                timestamp,
+            ),
+        )
+        db.execute(
+            """
+            INSERT OR REPLACE INTO power_samples(ts,source_id,watts,delta_wh,total_wh)
+            VALUES(?,?,?,?,?)
+            """,
+            (timestamp, source_id, watts, delta_wh, total_wh),
+        )
+        cutoff = timestamp - SAMPLE_RETENTION_DAYS * 86400
+        db.execute("DELETE FROM power_samples WHERE ts < ?", (cutoff,))
+        db.commit()
+    finally:
+        db.close()
+    return 1
+
+
+def _read_estimated_power_status(timestamp: float, config: dict[str, Any]) -> dict[str, Any]:
+    source_id = "estimate:cpu-load-profile"
+    local_now = datetime.fromtimestamp(timestamp).astimezone()
+    day_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    month_start = local_now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
+    db = connect()
+    try:
+        state = db.execute(
+            "SELECT * FROM power_state WHERE source_id=?", (source_id,)
+        ).fetchone()
+        today = db.execute(
+            "SELECT COALESCE(SUM(delta_wh),0) FROM power_samples WHERE source_id=? AND ts>=?",
+            (source_id, day_start),
+        ).fetchone()[0]
+        month = db.execute(
+            "SELECT COALESCE(SUM(delta_wh),0) FROM power_samples WHERE source_id=? AND ts>=?",
+            (source_id, month_start),
+        ).fetchone()[0]
+        watts = float(state["last_watts"]) if state and state["last_watts"] is not None else None
+        total_wh = float(state["total_wh"]) if state else 0.0
+        first_seen = float(state["first_seen"]) if state else timestamp
+        last_seen = float(state["last_seen"]) if state else timestamp
+    finally:
+        db.close()
+
+    return {
+        "available": True,
+        "mode": "estimated",
+        "estimate_config": config,
+        "message": (
+            "Ini estimasi software, bukan pengukuran listrik aktual. Nilai dihitung "
+            "linier dari beban CPU dan profil daya idle/maksimum yang kamu masukkan."
+        ),
+        "readings": [{
+            "id": source_id,
+            "label": "Estimasi konsumsi perangkat",
+            "provider": "Estimasi software · beban CPU",
+            "scope": "Perangkat · profil daya manual (estimasi)",
+            "watts": round(watts, 3) if watts is not None else None,
+            "energy_kwh": round(total_wh / 1000, 6),
+            "today_kwh": round(float(today) / 1000, 6),
+            "month_kwh": round(float(month) / 1000, 6),
+            "first_seen": datetime.fromtimestamp(first_seen).astimezone().isoformat(),
+            "last_seen": datetime.fromtimestamp(last_seen).astimezone().isoformat(),
+        }],
+    }
+
+
 def record_power_sample(now: float | None = None) -> int:
     timestamp = float(time.time() if now is None else now)
     sources = discover_power_sources()
     if not sources:
-        return 0
+        return record_estimated_power_sample(timestamp)
 
     db = connect()
     try:
+        db.execute(
+            "UPDATE power_state SET last_watts=NULL,last_ts=NULL WHERE source_id=?",
+            ("estimate:cpu-load-profile",),
+        )
         for source in sources:
             state = db.execute(
                 "SELECT * FROM power_state WHERE source_id=?", (source["id"],)
@@ -237,9 +451,14 @@ def read_power_status(now: float | None = None) -> dict[str, Any]:
     timestamp = float(time.time() if now is None else now)
     sources = discover_power_sources()
     if not sources:
+        config = get_estimate_config()
+        if config["enabled"] and config["configured"]:
+            return _read_estimated_power_status(timestamp, config)
         return {
             "available": False,
-            "message": "Perangkat tidak mengekspos sensor daya Linux yang dapat dibaca.",
+            "mode": "unavailable",
+            "estimate_config": config,
+            "message": "Sensor daya tidak tersedia. Mode estimasi dapat diaktifkan dengan profil daya idle dan maksimum.",
             "readings": [],
         }
 
@@ -292,7 +511,9 @@ def read_power_status(now: float | None = None) -> dict[str, Any]:
 
     return {
         "available": True,
-        "message": "Setiap sensor ditampilkan terpisah. Cakupan daya mengikuti sensor dan driver; angka dari beberapa sensor tidak dijumlahkan.",
+        "mode": "measured",
+        "estimate_config": get_estimate_config(),
+        "message": "Pembacaan dari sensor perangkat. Setiap sensor ditampilkan terpisah dan tidak dijumlahkan untuk menghindari hitung ganda.",
         "readings": readings,
     }
 
@@ -325,8 +546,12 @@ def register_power_monitor(app: Any) -> None:
             _power_monitor_task = None
 
 
-def build_power_router(require_auth: Callable) -> Any:
-    from fastapi import APIRouter, Request
+def build_power_router(
+    require_auth: Callable,
+    require_post_origin: Callable,
+    json_body: Callable,
+) -> Any:
+    from fastapi import APIRouter, HTTPException, Request
 
     router = APIRouter(prefix="/api/power")
 
@@ -335,5 +560,23 @@ def build_power_router(require_auth: Callable) -> Any:
         require_auth(request)
         await asyncio.to_thread(record_power_sample)
         return await asyncio.to_thread(read_power_status)
+
+    @router.post("/estimate")
+    async def configure_estimate(request: Request):
+        require_auth(request)
+        require_post_origin(request)
+        body = json_body(await request.json())
+        try:
+            config = await asyncio.to_thread(
+                save_estimate_config,
+                body.get("enabled"),
+                body.get("idle_watts"),
+                body.get("peak_watts"),
+            )
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if config["enabled"]:
+            await asyncio.to_thread(record_power_sample)
+        return {"ok": True, "estimate_config": config}
 
     return router
