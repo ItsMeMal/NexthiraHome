@@ -993,7 +993,7 @@ function renderPowerMonitoring(data){
  if(idleInput)idleInput.value=config.idle_watts==null?"":String(config.idle_watts);
  if(peakInput)peakInput.value=config.peak_watts==null?"":String(config.peak_watts);
  if(formStatus){
-  formStatus.textContent=config.enabled&&config.configured?"Profil tersimpan · estimasi aktif sebagai fallback":config.configured?"Profil tersimpan · mode estimasi nonaktif":"Profil belum diatur.";
+  formStatus.textContent=config.enabled&&config.configured?"Profil tersimpan · dipakai jika sensor tidak ada":config.configured?"Profil tersimpan · mode estimasi nonaktif":"Profil belum diatur.";
  }
  if(!data||data.available!==true||!readings.length){
   status.className="pill pill-muted";
