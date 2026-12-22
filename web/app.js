@@ -349,7 +349,7 @@ function renderOverviewPower(data){
   return Number.isFinite(number)&&number>=0?number.toFixed(3)+" kWh":"—";
  };
  if(!data||data.available!==true||!readings.length){
-  status.className="pill pill-muted";
+  status.className="pill pill-muted !py-0.5 !px-2 !text-[10px]";
   status.textContent="Sensor tidak tersedia";
   meta.textContent="Perangkat tidak menyediakan data daya yang bisa dibaca.";
   watts.textContent="—";
@@ -358,7 +358,7 @@ function renderOverviewPower(data){
   return;
  }
  const reading=readings[0];
- status.className="pill pill-ok";
+ status.className="pill pill-ok !py-0.5 !px-2 !text-[10px]";
  status.textContent=readings.length+" sensor";
  const label=typeof reading.label==="string"&&reading.label.trim()?reading.label.trim():"Sensor daya";
  const scope=typeof reading.scope==="string"&&reading.scope.trim()?reading.scope.trim():"Cakupan sensor tidak diketahui";
