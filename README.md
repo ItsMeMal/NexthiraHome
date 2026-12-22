@@ -21,7 +21,8 @@ A custom, lightweight homelab control panel for Armbian devices such as the HG68
 - NexthiraHome update checker comparing the installed build with the GitHub main branch
 - Curated App Store for selected ARM64/AMD64 container apps, with install, lifecycle controls, logs, and persistent app data
 - In-browser UTF-8 text editor (up to 1 MB), with syntax highlighting where editor assets are available and automatic backups before saving
-- OpenAI-compatible AI assistant with server-side configuration for HTTPS APIs or private/local Ollama endpoints; no shell execution or automatic server changes
+- Installable Progressive Web App (PWA) shell for supported browsers; offline cache is limited to static UI assets and never caches API responses
+- OpenAI-compatible multi-provider AI Gateway with provider fallback, separately managed client API keys, and a deployment assistant for approval-gated App Store installs
 
 ## OS-aware installation
 
@@ -47,11 +48,23 @@ The System page displays the detected OS mode and individual feature availabilit
 
 See docs/OS_COMPATIBILITY.md for the full capability matrix and platform-specific behavior.
 
-## File editor and AI assistant
+## File editor, PWA and AI Gateway
 
 The File Manager editor handles UTF-8 text files up to 1 MB. Before a changed file is overwritten, NexthiraHome creates a private backup (directory mode 0700; files mode 0600), keeping the 10 most recent versions per file. Symbolic-link targets are rejected. CodeMirror provides syntax highlighting when its browser assets load; a plain-text fallback remains available.
 
-Configure the AI assistant with an OpenAI-compatible base URL and model. HTTPS works with cloud providers; plain HTTP is restricted to localhost or private IP addresses for local services such as Ollama. API keys are stored server-side with file mode 0600 and are never returned to the browser. Conversation history stays in browser memory and is sent to the configured provider when a message is submitted. The assistant cannot execute terminal commands or control the server.
+NexthiraHome includes a Progressive Web App manifest and service worker. On browsers that support PWA installation, the dashboard can be installed from the browser's install menu. Installation requires HTTPS or localhost/loopback; ordinary HTTP on a LAN IP is not a secure context in modern browsers. The service worker caches only the static application shell and assets. API responses, authenticated data, AI messages, and Gateway calls are never cached. The dashboard still needs a live connection to its NexthiraHome server for monitoring and management.
+
+The AI Gateway accepts OpenAI-compatible requests:
+
+- Base endpoint: \`https://YOUR-NEXTHIRAHOME-HOST/v1\`
+- Chat completions: \`POST /v1/chat/completions\`
+- Model alias: \`nexthira/default\`
+- Model discovery: \`GET /v1/models\`
+- Authentication: \`Authorization: Bearer YOUR_NEXTHIRA_GATEWAY_KEY\`
+
+Configure the default provider in the Asisten AI page and add additional providers there. The configured default is tried first; other enabled providers are fallback candidates for rate limits, timeouts, and upstream server errors. Gateway API keys are generated separately from the dashboard login, stored as hashes, shown only once, and can be revoked from the dashboard. The first version supports non-streaming chat completions. Keep the Gateway on a trusted LAN or private network and do not publish it without HTTPS and an access policy.
+
+The AI assistant can inspect the curated App Store and prepare an install proposal when asked to deploy one of those apps. A proposal shows the app, port and storage target and expires after 15 minutes. The server runs the existing App Store installation function only after the user presses **Setujui & deploy**. The agent cannot run arbitrary shell commands, install arbitrary images, deploy Git repositories or Docker Compose projects, provision VMs/LXCs, or remove apps. Those operations are not enabled in this initial version.
 
 ## Security notes
 
