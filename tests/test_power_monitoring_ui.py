@@ -28,7 +28,7 @@ class PowerMonitoringUiTests(unittest.TestCase):
         self.assertIn('function powerDisplayText(value,fallback)', js)
         self.assertIn('powerDisplayText(data.message,"Pembacaan sensor aktual.', js)
         self.assertNotIn('esc(data&&data.message?data.message:', js)
-        self.assertIn("Tidak ada sensor daya aktual yang bisa dibaca.", js)
+        self.assertIn("Sensor daya aktual tidak ditemukan.", js)
 
     def test_estimation_profile_controls_are_available(self):
         html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
@@ -38,6 +38,10 @@ class PowerMonitoringUiTests(unittest.TestCase):
             "power-estimate-idle",
             "power-estimate-peak",
             "power-estimate-form-status",
+            "power-estimate-auto-card",
+            "power-estimate-auto-name",
+            "power-estimate-auto-summary",
+            "power-estimate-confidence",
         ):
             self.assertIn(f'id="{element_id}"', html)
 
@@ -45,7 +49,9 @@ class PowerMonitoringUiTests(unittest.TestCase):
         js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
         self.assertIn('data.mode==="estimated"', js)
         self.assertIn('api("/api/power/estimate"', js)
-        self.assertIn('status.textContent=estimated?"Estimasi"', js)
+        self.assertIn('profile.source==="automatic"', js)
+        self.assertIn('status.textContent=estimated?(automatic?"Estimasi otomatis":"Estimasi manual")', js)
+        self.assertIn("Tidak perlu mengisi angka manual.", js)
 
 
 if __name__ == "__main__":
