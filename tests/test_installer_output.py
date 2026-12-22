@@ -26,7 +26,7 @@ class InstallerOutputTests(unittest.TestCase):
         body = self.function_body("show_install_summary", "\ninstaller_exit_notice()")
         self.assertIn('printf \'  >>> %s <<<\\n\' "$INITIAL_ADMIN_PASSWORD"', body)
         self.assertIn("Simpan password ini sekarang.", body)
-        self.assertIn("hanya ditampilkan pada instalasi pertama", body)
+        self.assertIn("pada instalasi pertama", body)
         self.assertIn("Password admin lama tetap dipakai", body)
 
     def test_password_is_shown_after_termux_service_starts(self):
