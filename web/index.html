@@ -1,11 +1,24 @@
 <!DOCTYPE html>
-<html lang="id" data-theme="dark" data-accent="blue">
+<html lang="en" data-theme="dark" data-accent="blue">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <script>
+    (function () {
+      try {
+        var prefs = JSON.parse(localStorage.getItem("nexthira_home_ui_prefs_v1") || "{}");
+        var language = prefs.language === "id" ? "id" : "en";
+        document.documentElement.lang = language;
+        document.documentElement.dataset.lang = language;
+      } catch (_) {
+        document.documentElement.lang = "en";
+        document.documentElement.dataset.lang = "en";
+      }
+    })();
+  </script>
   <meta name="theme-color" content="#0B0E14" id="meta-theme-color" />
   <title>Nexthira Home</title>
-  <meta name="description" content="Dashboard pribadi untuk memantau dan mengelola server rumah kamu dengan santai, rapi, hangat, dan cepat." />
+  <meta name="description" content="A personal dashboard to monitor and manage your home server." />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Nexthira" />
@@ -1884,6 +1897,17 @@
           <p class="text-[13.5px] mt-0.5" style="color: var(--text-2);">Bikin dashboard makin sesuai seleramu, plus info perangkat & keamanan</p>
         </div>
 
+        <div class="card p-5 sm:p-6 space-y-2.5">
+          <div class="font-bold text-[16px]">Language &amp; region</div>
+          <label class="lbl" for="pref-language">Dashboard language
+            <select id="pref-language" class="sel max-w-xs">
+              <option value="en">English</option>
+              <option value="id">Bahasa Indonesia</option>
+            </select>
+          </label>
+          <p class="text-[12px]" style="color:var(--text-3);">Choose the language used throughout the dashboard.</p>
+        </div>
+
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div class="space-y-4">
             <div class="card p-5 sm:p-6 space-y-5">
@@ -2169,7 +2193,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/markdown/markdown.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/searchcursor.min.js"></script>
-  <script src="/assets/app.js?v=20261223-pwa-install-1"></script>
+  <script src="/assets/i18n.js?v=20261223-bilingual-1"></script>
+  <script src="/assets/app.js?v=20261223-bilingual-1"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
