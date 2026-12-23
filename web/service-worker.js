@@ -1,4 +1,4 @@
-const CACHE_NAME = "nexthira-shell-v3";
+const CACHE_NAME = "nexthira-shell-v4";
 const SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
@@ -6,7 +6,8 @@ const SHELL_ASSETS = [
   "/assets/app-icon-192.png",
   "/assets/app-icon-512.svg",
   "/assets/feature-components.css?v=20261222-file-editor-ai-1",
-  "/assets/app.js?v=20261223-pwa-install-1"
+  "/assets/i18n.js?v=20261223-bilingual-1",
+  "/assets/app.js?v=20261223-bilingual-1"
 ];
 
 self.addEventListener("install", event => {
