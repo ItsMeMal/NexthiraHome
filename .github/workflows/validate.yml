@@ -30,6 +30,8 @@ jobs:
         run: python -c "import nexthira_home.server; print('Backend import OK')"
       - name: Check dashboard JavaScript syntax
         run: node --check web/app.js
+      - name: Check localization JavaScript syntax
+        run: node --check web/i18n.js
       - name: Check dashboard startup hooks
         run: |
           node <<'NODE'
