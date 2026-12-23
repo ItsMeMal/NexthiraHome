@@ -26,7 +26,7 @@ function duration(v) {
 function toast(message, error) {
   const el = document.createElement("div");
   el.className = "toast" + (error ? " error" : "");
-  el.textContent = message;
+  el.textContent = window.NexthiraI18n ? window.NexthiraI18n.t(message) : message;
   $("#toast-region").append(el);
   setTimeout(() => el.remove(), 4200);
 }
@@ -66,19 +66,19 @@ function openDialog(options = {}) {
   const title = $("#dialog-title");
   const message = $("#dialog-message");
   pendingDialogKind = kind;
-  title.textContent = options.title || (kind === "confirm" ? "Konfirmasi" : kind === "prompt" ? "Masukkan nilai" : "Informasi");
-  message.textContent = String(options.message || "");
+  title.textContent = window.NexthiraI18n ? window.NexthiraI18n.t(options.title || (kind === "confirm" ? "Konfirmasi" : kind === "prompt" ? "Masukkan nilai" : "Informasi")) : (options.title || (kind === "confirm" ? "Konfirmasi" : kind === "prompt" ? "Masukkan nilai" : "Informasi"));
+  message.textContent = window.NexthiraI18n ? window.NexthiraI18n.t(String(options.message || "")) : String(options.message || "");
   message.style.whiteSpace = "pre-line";
   inputWrap.classList.toggle("hidden", kind !== "prompt");
   cancel.classList.toggle("hidden", kind === "alert");
-  cancel.textContent = options.cancelLabel || "Batal";
-  confirm.textContent = options.confirmLabel || (kind === "alert" ? "Tutup" : "Lanjutkan");
+  cancel.textContent = window.NexthiraI18n ? window.NexthiraI18n.t(options.cancelLabel || "Batal") : (options.cancelLabel || "Batal");
+  confirm.textContent = window.NexthiraI18n ? window.NexthiraI18n.t(options.confirmLabel || (kind === "alert" ? "Tutup" : "Lanjutkan")) : (options.confirmLabel || (kind === "alert" ? "Tutup" : "Lanjutkan"));
   confirm.classList.toggle("btn-danger", options.danger === true);
   confirm.classList.toggle("btn-primary", options.danger !== true);
   if (input) {
     input.type = options.inputType || "text";
     input.value = String(options.defaultValue == null ? "" : options.defaultValue);
-    input.placeholder = options.placeholder || "";
+    input.placeholder = window.NexthiraI18n ? window.NexthiraI18n.t(options.placeholder || "") : (options.placeholder || "");
     input.autocomplete = options.inputType === "password" ? "new-password" : "off";
   }
   dialogReturnFocus = document.activeElement;
@@ -1900,6 +1900,11 @@ $("#app-logs-close").addEventListener("click", () => $("#app-logs-modal").classL
 $("#app-logs-modal").addEventListener("click", event => { if (event.target === $("#app-logs-modal")) $("#app-logs-modal").classList.add("hidden"); });
 
 
+$("#pref-language")?.addEventListener("change", event => {
+  const language = window.NexthiraI18n ? window.NexthiraI18n.setLanguage(event.target.value) : "en";
+  toast(language === "id" ? "Bahasa tampilan diubah ke Indonesia." : "Language changed to English.");
+});
+window.NexthiraI18n?.init();
 initShell();
 setInterval(() => {
   const now = new Date();
