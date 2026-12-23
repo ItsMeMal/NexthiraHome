@@ -2035,7 +2035,7 @@ document.getElementById("pwa-install-btn")?.addEventListener("click", async () =
     const button = document.getElementById("pwa-install-btn");
     if (button) button.disabled = true;
     try {
-      await promptEvent.prompt();
+      await promptEvent["prompt"]();
       const choice = await promptEvent.userChoice;
       if (choice && choice.outcome === "accepted") toast("Permintaan instalasi NexthiraHome diterima.");
     } catch (error) {
