@@ -121,7 +121,7 @@
     ["NexthiraHome sudah versi terbaru.","NexthiraHome is up to date."],["TERSEDIA","AVAILABLE"],["TIDAK TERSEDIA","UNAVAILABLE"],
     ["Memindai…","Scanning…"],["NexthiraHome berhasil dipasang.","NexthiraHome was installed successfully."],
     ["Bahasa tampilan diubah ke English.","Language changed to English."],
-    ["Bahasa tampilan diubah ke Indonesia.","Display language changed to Bahasa Indonesia."]
+    ["Bahasa tampilan diubah ke Indonesia.","Display language changed to Bahasa Indonesia."],
     ["Bikin dashboard makin sesuai seleramu, plus info perangkat & keamanan","Customize your dashboard and view device and security information"],
     ["Gelap adem buat malam, terang segar buat siang","A comfortable dark mode for night and a bright mode for daytime"],
     ["Geser saklar buat nyalain atau matiin cepat","Toggle the switch to quickly start or stop a service"],
