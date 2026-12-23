@@ -830,6 +830,11 @@
             <kbd class="hidden xl:inline text-[10px] px-1.5 py-0.5 rounded-full font-mono" style="background: var(--surface-2); color: var(--text-3);">⌘K</kbd>
           </button>
 
+          <button type="button" id="pwa-install-btn" class="btn btn-sm !px-2.5 sm:!px-3" title="Install NexthiraHome" aria-label="Install NexthiraHome">
+            <svg class="icon !w-4 !h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 20h16"/></svg>
+            <span class="hidden sm:inline text-[12px] font-medium">Install</span>
+          </button>
+
           <button type="button" id="theme-toggle-btn" class="btn btn-sm !p-2" title="Ganti tema gelap/terang" aria-label="Ganti tema">
             <svg id="theme-icon-sun" class="icon !w-4 !h-4" style="display:none"><use href="#i-sun"/></svg>
             <svg id="theme-icon-moon" class="icon !w-4 !h-4"><use href="#i-moon"/></svg>
@@ -2164,7 +2169,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/markdown/markdown.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/searchcursor.min.js"></script>
-  <script src="/assets/app.js?v=20261222-auto-power-profile-2"></script>
+  <script src="/assets/app.js?v=20261223-pwa-install-1"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {

@@ -52,7 +52,7 @@ See docs/OS_COMPATIBILITY.md for the full capability matrix and platform-specifi
 
 The File Manager editor handles UTF-8 text files up to 1 MB. Before a changed file is overwritten, NexthiraHome creates a private backup (directory mode 0700; files mode 0600), keeping the 10 most recent versions per file. Symbolic-link targets are rejected. CodeMirror provides syntax highlighting when its browser assets load; a plain-text fallback remains available.
 
-NexthiraHome includes a Progressive Web App manifest and service worker. On browsers that support PWA installation, the dashboard can be installed from the browser's install menu. Installation requires HTTPS or localhost/loopback; ordinary HTTP on a LAN IP is not a secure context in modern browsers. The service worker caches only the static application shell and assets. API responses, authenticated data, AI messages, and Gateway calls are never cached. The dashboard still needs a live connection to its NexthiraHome server for monitoring and management.
+NexthiraHome includes a Progressive Web App manifest, 192px and 512px app icons, a service worker, and an **Install** control in the dashboard header. Chromium browsers can launch the native install prompt when the origin meets browser requirements; iOS Safari uses the Share → Add to Home Screen flow. Installation requires HTTPS or localhost/loopback; ordinary HTTP on a LAN IP is not a secure context in modern browsers. The service worker caches only the static application shell and assets. API responses, authenticated data, AI messages, and Gateway calls are never cached. The dashboard still needs a live connection to its NexthiraHome server for monitoring and management.
 
 The AI Gateway accepts OpenAI-compatible requests:
 

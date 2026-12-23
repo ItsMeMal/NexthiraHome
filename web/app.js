@@ -1985,3 +1985,79 @@ $("#ai-chat-messages").addEventListener("click",async event=>{
 });
 
 
+
+
+// Progressive Web App installation flow.
+let nexthiraInstallPrompt = null;
+function isNexthiraStandalone() {
+  return Boolean(
+    (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+    window.navigator.standalone === true
+  );
+}
+function refreshPwaInstallButton() {
+  const button = document.getElementById("pwa-install-btn");
+  if (!button) return;
+  const installed = isNexthiraStandalone();
+  button.classList.toggle("hidden", installed);
+  button.disabled = false;
+  button.title = nexthiraInstallPrompt
+    ? "Install NexthiraHome"
+    : "Lihat cara memasang NexthiraHome";
+}
+window.addEventListener("beforeinstallprompt", event => {
+  event.preventDefault();
+  nexthiraInstallPrompt = event;
+  refreshPwaInstallButton();
+});
+window.addEventListener("appinstalled", () => {
+  nexthiraInstallPrompt = null;
+  refreshPwaInstallButton();
+  toast("NexthiraHome berhasil dipasang.");
+});
+if (window.matchMedia) {
+  const standaloneQuery = window.matchMedia("(display-mode: standalone)");
+  if (standaloneQuery.addEventListener) standaloneQuery.addEventListener("change", refreshPwaInstallButton);
+  else if (standaloneQuery.addListener) standaloneQuery.addListener(refreshPwaInstallButton);
+}
+document.getElementById("pwa-install-btn")?.addEventListener("click", async () => {
+  if (isNexthiraStandalone()) {
+    refreshPwaInstallButton();
+    return;
+  }
+  if (!window.isSecureContext) {
+    await dialogAlert("PWA membutuhkan HTTPS. Akses melalui domain HTTPS atau localhost/127.0.0.1. Alamat HTTP dengan IP LAN biasa tidak bisa memasang PWA di browser modern.");
+    return;
+  }
+  if (nexthiraInstallPrompt) {
+    const promptEvent = nexthiraInstallPrompt;
+    nexthiraInstallPrompt = null;
+    const button = document.getElementById("pwa-install-btn");
+    if (button) button.disabled = true;
+    try {
+      await promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
+      if (choice && choice.outcome === "accepted") toast("Permintaan instalasi NexthiraHome diterima.");
+    } catch (error) {
+      toast("Instalasi tidak dapat dimulai: " + (error && error.message ? error.message : "browser menolak permintaan."), true);
+    } finally {
+      refreshPwaInstallButton();
+    }
+    return;
+  }
+  const ua = navigator.userAgent || "";
+  const isIOS = /iPad|iPhone|iPod/.test(ua) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  let instructions;
+  if (isIOS) {
+    instructions = "Di Safari, tekan tombol Bagikan, pilih Tambahkan ke Layar Utama, lalu tekan Tambah.";
+  } else if (/Android/i.test(ua)) {
+    instructions = "Di Chrome atau browser berbasis Chromium, buka menu ⋮ lalu pilih Install app atau Tambahkan ke layar utama.";
+  } else if (/Safari/i.test(ua) && !/Chrome|Chromium|Edg/i.test(ua)) {
+    instructions = "Di Safari macOS, pilih File → Add to Dock untuk memasang NexthiraHome.";
+  } else {
+    instructions = "Buka menu browser dan pilih Install NexthiraHome atau Install page as app. Pada Chrome/Edge, opsi ini biasanya ada di menu browser atau ikon instal di address bar.";
+  }
+  await dialogAlert("Browser belum memberikan prompt instal otomatis.\\n\\n" + instructions);
+});
+refreshPwaInstallButton();
