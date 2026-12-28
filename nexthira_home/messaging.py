@@ -243,8 +243,9 @@ def _telegram_api(token: str, method: str, payload: dict[str, Any] | None = None
     except urllib.error.HTTPError as exc:
         detail = exc.read(1000).decode("utf-8", "replace")
         raise RuntimeError("Telegram API returned HTTP " + str(exc.code) + ": " + detail[:240])
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise RuntimeError("Telegram connection failed: " + str(exc)[:220])
+    except (urllib.error.URLError, TimeoutError, OSError):
+        # Do not expose the Bot API URL: it contains the bot token.
+        raise RuntimeError("Could not connect to Telegram API (network or TLS error).")
     if len(raw) > 1_000_000:
         raise RuntimeError("Telegram API response exceeded the size limit.")
     try:
@@ -641,7 +642,10 @@ def _save_telegram_token(body: dict[str, Any]) -> dict[str, Any]:
         me = _telegram_api(token, "getMe", {}, 20)
         _telegram_api(token, "deleteWebhook", {"drop_pending_updates": False}, 20)
     except Exception as exc:
-        raise HTTPException(400, "Telegram token verification failed: " + str(exc)[:220])
+        detail = str(exc)[:180]
+        if token in detail:
+            detail = "Telegram API request failed."
+        raise HTTPException(400, "Telegram token verification failed: " + detail)
     if not isinstance(me, dict) or not me.get("id") or not me.get("is_bot"):
         raise HTTPException(400, "The Telegram token does not belong to a bot.")
     data = _read_config()
