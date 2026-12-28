@@ -30,6 +30,8 @@ jobs:
         run: python -c "import nexthira_home.server; print('Backend import OK')"
       - name: Check dashboard JavaScript syntax
         run: node --check web/app.js
+      - name: Check WhatsApp bridge JavaScript syntax
+        run: node --check nexthira_home/whatsapp/bridge.mjs
       - name: Check localization JavaScript syntax
         run: node --check web/i18n.js
       - name: Check dashboard startup hooks
@@ -42,7 +44,7 @@ jobs:
           if (/id="login-view" class="[^"]*\bhidden\b/.test(html)) throw new Error("Login fallback must be visible before JavaScript starts");
           if (/id="toggle-password"[^>]*class="[^"]*\blogin-submit\b/.test(html)) throw new Error("Password toggle must not use the submit loading class");
           if (!/type="submit"[^>]*login-submit/.test(html)) throw new Error("Login submit loading class is missing");
-          if (!html.includes("/assets/app.js?v=20261223-bilingual-1")) throw new Error("Automatic power profile script cache key was not bumped");
+          if (!html.includes("/assets/app.js?v=20261229-messaging-1")) throw new Error("Messaging frontend asset version is missing");
           if (!html.includes("nexthira-auth-visibility-guard")) throw new Error("Login visibility fallback is missing");
           if (html.includes("/assets/app.css")) throw new Error("Legacy shell stylesheet must not be loaded");
           if (!html.includes("/assets/feature-components.css?v=20261222-file-editor-ai-1")) throw new Error("Feature component stylesheet is missing");
@@ -85,7 +87,7 @@ jobs:
           if (!manifest.icons.some(icon => icon.sizes === "192x192" && icon.src === "/assets/app-icon-192.png")) throw new Error("PWA 192px icon is missing from the manifest");
           if (!manifest.icons.some(icon => icon.sizes === "512x512" && icon.src === "/assets/app-icon-512.svg")) throw new Error("PWA 512px icon is missing from the manifest");
           const worker = fs.readFileSync("web/service-worker.js", "utf8");
-          if (!worker.includes("nexthira-shell-v4") || !worker.includes("app.js?v=20261223-bilingual-1") || !worker.includes("i18n.js?v=20261223-bilingual-1") || !worker.includes("app-icon-512.svg")) throw new Error("PWA cache must use the current dashboard asset version and icon");
+          if (!worker.includes("nexthira-shell-v6") || !worker.includes("app.js?v=20261229-messaging-1") || !worker.includes("i18n.js?v=20261224-bilingual-fix-1") || !worker.includes("app-icon-512.svg")) throw new Error("PWA cache must use the current dashboard asset version and icon");
           if (!worker.includes('url.pathname.startsWith("/api/")') || !worker.includes('url.pathname.startsWith("/v1/")')) throw new Error("PWA worker must bypass API and Gateway caching");
           if (!html.includes("id=\"pwa-install-btn\"") || !js.includes("beforeinstallprompt") || !js.includes("appinstalled")) throw new Error("PWA install button or prompt flow is missing");
           if (!html.includes('lang="en"') || !html.includes('id="pref-language"') || !html.includes('value="id">Bahasa Indonesia')) throw new Error("English default or Indonesian language selector is missing");
@@ -95,6 +97,16 @@ jobs:
           for (const route of ["build_ai_gateway_router", "/v1/models", "/v1/chat/completions", "/providers", "/gateway/keys", "/deployments/{proposal_id}/approve"]) {
             if (!ai.includes(route) && !fs.readFileSync("nexthira_home/server.py", "utf8").includes(route)) throw new Error("AI Gateway route " + route + " is missing");
           }
+          const messaging = fs.readFileSync("nexthira_home/messaging.py", "utf8");
+          for (const route of ["/telegram/connect", "/whatsapp/install", "/whatsapp/start", "/pairings/{pairing_id}/approve", "/connections/{platform}/{chat_id}"]) {
+            if (!messaging.includes(route)) throw new Error("Messaging Gateway route " + route + " is missing");
+          }
+          for (const guard of ["_telegram_poll_loop", "_whatsapp_supervisor", "_handle_incoming", "_approve_pairing", "_agent_reply"]) {
+            if (!messaging.includes(guard)) throw new Error("Messaging Gateway backend helper " + guard + " is missing");
+          }
+          const waPackage = JSON.parse(fs.readFileSync("nexthira_home/whatsapp/package.json", "utf8"));
+          if (waPackage.dependencies["@whiskeysockets/baileys"] !== "7.3.1") throw new Error("WhatsApp bridge must pin the patched Baileys release");
+          if (!html.includes('id="messaging-telegram-form"') || !html.includes('id="messaging-whatsapp-qr"') || !js.includes('api("/api/ai/messaging/status")')) throw new Error("Messaging Gateway dashboard controls are missing");
           for (const helper of ["_verify_gateway_key", "complete_agent_chat", "approve_app_install", "_validate_resolved_target"]) {
             if (!ai.includes(helper)) throw new Error("AI Gateway helper " + helper + " is missing");
           }

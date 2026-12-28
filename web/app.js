@@ -1,6 +1,6 @@
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
-const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL", proxmoxMonitoring: null, proxmoxSnapshotTarget: null, fileEditor: null, aiMessages: [], aiConfig: null, aiBusy: false, aiProviders: [], aiGatewayKeys: [], aiDeployments: [], aiGatewayNewKey: "" };
+const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL", proxmoxMonitoring: null, proxmoxSnapshotTarget: null, fileEditor: null, aiMessages: [], aiConfig: null, aiBusy: false, aiProviders: [], aiGatewayKeys: [], aiDeployments: [], aiGatewayNewKey: "", messaging: null, messagingPollTimer: null };
 
 function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
 
@@ -657,6 +657,86 @@ async function loadAIGateway() {
   renderAIChat();
 }
 
+function renderMessaging(data) {
+  if (!data) return;
+  const tg = data.telegram || {}, wa = data.whatsapp || {};
+  const tgStatus = $("#messaging-telegram-status");
+  if (tgStatus) {
+    tgStatus.textContent = !tg.configured ? "Belum dikonfigurasi" : tg.connected ? "Terhubung" : tg.enabled ? "Menghubungkan" : "Terputus";
+    tgStatus.className = "pill " + (tg.connected ? "pill-ok" : tg.enabled ? "pill-warn" : "pill-muted");
+  }
+  const tgMeta = $("#messaging-telegram-meta");
+  if (tgMeta) tgMeta.textContent = (tg.bot_username ? "@" + tg.bot_username + " · " : "") + (tg.paired_count || 0) + " chat diizinkan" + (tg.last_update_at ? " · Pesan terakhir " + new Date(tg.last_update_at).toLocaleString() : "");
+  const tgError = $("#messaging-telegram-error");
+  if (tgError) { tgError.textContent = tg.last_error || ""; tgError.classList.toggle("hidden", !tg.last_error); }
+  const tgDisconnect = $("#messaging-telegram-disconnect"), tgRemove = $("#messaging-telegram-remove");
+  if (tgDisconnect) tgDisconnect.disabled = !tg.enabled;
+  if (tgRemove) tgRemove.disabled = !tg.configured;
+
+  const waLabels = {
+    stopped:"Terputus", starting:"Memulai bridge…", waiting_qr:"Menunggu pemindaian QR",
+    connected:"Terhubung", reconnecting:"Menghubungkan ulang", node_required:"Node.js 20+ diperlukan",
+    dependencies_required:"Dependensi belum dipasang", logged_out:"Sesi keluar", error:"Kesalahan bridge"
+  };
+  const waStatus = $("#messaging-whatsapp-status");
+  if (waStatus) {
+    waStatus.textContent = waLabels[wa.status] || (wa.status || "Tidak diketahui");
+    waStatus.className = "pill " + (wa.connected ? "pill-ok" : wa.enabled ? "pill-warn" : "pill-muted");
+  }
+  const waMeta = $("#messaging-whatsapp-meta");
+  if (waMeta) waMeta.textContent = "Node.js " + (wa.node_version || "tidak ditemukan") + " · " + (wa.bridge_installed ? "Baileys terpasang" : "Baileys belum dipasang") + " · " + (wa.paired_count || 0) + " chat diizinkan";
+  const waError = $("#messaging-whatsapp-error");
+  if (waError) { waError.textContent = wa.last_error || ""; waError.classList.toggle("hidden", !wa.last_error); }
+  const install = $("#messaging-whatsapp-install"), start = $("#messaging-whatsapp-start"), stop = $("#messaging-whatsapp-stop"), logout = $("#messaging-whatsapp-logout");
+  if (install) { install.disabled = !wa.node_supported || !wa.npm_available || wa.bridge_installed || wa.enabled; install.textContent = wa.bridge_installed ? "Dependensi terpasang" : "Pasang dependensi bridge"; }
+  if (start) { start.disabled = !wa.node_supported || !wa.bridge_installed || wa.enabled; }
+  if (stop) { stop.disabled = !wa.enabled; }
+  if (logout) { logout.disabled = !wa.enabled && wa.status === "stopped"; }
+  const qrWrap = $("#messaging-whatsapp-qr-wrap"), qr = $("#messaging-whatsapp-qr");
+  const qrUrl = typeof wa.qr_data_url === "string" && wa.qr_data_url.startsWith("data:image/png;base64,") ? wa.qr_data_url : "";
+  if (qrWrap) qrWrap.classList.toggle("hidden", !qrUrl);
+  if (qr && qrUrl && qr.src !== qrUrl) qr.src = qrUrl;
+
+  const pairings = data.pending_pairings || [];
+  const pendingCount = $("#messaging-pending-count");
+  if (pendingCount) pendingCount.textContent = pairings.length + " menunggu";
+  const pairList = $("#messaging-pairing-list");
+  if (pairList) pairList.innerHTML = pairings.map(item =>
+    '<div class="rounded-xl border p-3 space-y-2" style="border-color:var(--line-soft);">' +
+      '<div class="flex flex-wrap items-center justify-between gap-2"><strong class="text-[12px]">' + esc(item.name) + '</strong><span class="pill pill-muted">' + esc(item.platform) + '</span></div>' +
+      '<div class="text-[10.5px] font-mono break-all" style="color:var(--text-3);">' + esc(item.chat_id) + ' · Code ' + esc(item.code) + '</div>' +
+      '<div class="flex justify-end gap-2"><button type="button" class="btn btn-sm btn-danger" data-msg-pair-reject="' + esc(item.id) + '">Tolak</button><button type="button" class="btn btn-sm btn-primary" data-msg-pair-approve="' + esc(item.id) + '">Setujui</button></div>' +
+    '</div>'
+  ).join("") || '<p class="text-[12px]" style="color:var(--text-3);">Belum ada permintaan pairing.</p>';
+
+  const connections = data.connections || [];
+  const connectionCount = $("#messaging-connection-count");
+  if (connectionCount) connectionCount.textContent = connections.length + " chat";
+  const connectionList = $("#messaging-connection-list");
+  if (connectionList) connectionList.innerHTML = connections.map(item =>
+    '<div class="rounded-xl border p-3 flex items-center justify-between gap-2" style="border-color:var(--line-soft);">' +
+      '<div class="min-w-0"><strong class="block text-[12px] truncate">' + esc(item.name) + '</strong><span class="text-[10px] font-mono break-all" style="color:var(--text-3);">' + esc(item.platform) + ' · ' + esc(item.chat_id) + '</span></div>' +
+      '<button type="button" class="btn btn-sm btn-danger shrink-0" data-msg-connection-remove="' + esc(item.platform) + '" data-msg-chat-id="' + esc(item.chat_id) + '">Cabut</button>' +
+    '</div>'
+  ).join("") || '<p class="text-[12px]" style="color:var(--text-3);">Belum ada chat yang dipasangkan.</p>';
+}
+async function loadMessaging() {
+  if (state.messagingPollTimer) { clearTimeout(state.messagingPollTimer); state.messagingPollTimer = null; }
+  const data = await api("/api/ai/messaging/status");
+  state.messaging = data;
+  renderMessaging(data);
+  if (state.page === "ai" && ((data.telegram || {}).enabled || (data.whatsapp || {}).enabled)) {
+    state.messagingPollTimer = setTimeout(() => loadMessaging().catch(() => {}), 4500);
+  }
+}
+async function runMessagingAction(path, successMessage) {
+  try {
+    await api("/api/ai/messaging/" + path, {method:"POST", body:{}});
+    if (successMessage) toast(successMessage);
+    await loadMessaging();
+  } catch (error) { toast(error.message, true); }
+}
+
 async function loadAI() {
   const config = await api("/api/ai/config");
   state.aiConfig = config;
@@ -667,6 +747,7 @@ async function loadAI() {
   $("#ai-status").textContent = config.configured ? (config.api_key_configured ? "Provider siap · API key tersimpan" : "Provider siap · tanpa API key") : "Belum dikonfigurasi";
   $("#ai-status").className = "pill " + (config.configured ? "pill-ok" : "pill-warn");
   await loadAIGateway();
+  await loadMessaging();
 }
 async function saveAIConfig(event) {
   event.preventDefault();
@@ -1977,6 +2058,64 @@ $("#ai-gateway-key-list").addEventListener("click",async event=>{
   const remove=event.target.closest("[data-ai-gateway-key-delete]");if(!remove)return;
   if(!await dialogConfirm("Cabut API key ini? Client yang menggunakannya akan kehilangan akses."))return;
   try{await api("/api/ai/gateway/keys/"+encodeURIComponent(remove.dataset.aiGatewayKeyDelete),{method:"DELETE"});await loadAIGateway();toast("API key dicabut.");}catch(error){toast(error.message,true);}
+});
+$("#messaging-telegram-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = $("#messaging-telegram-connect");
+  const tokenInput = $("#messaging-telegram-token");
+  button.disabled = true;
+  try {
+    await api("/api/ai/messaging/telegram/connect", {method:"POST", body:{token:tokenInput.value.trim()}});
+    tokenInput.value = "";
+    toast("Telegram bot tersimpan dan polling dimulai.");
+    await loadMessaging();
+  } catch (error) { toast(error.message, true); }
+  finally { button.disabled = false; }
+});
+$("#messaging-telegram-disconnect").addEventListener("click", () => runMessagingAction("telegram/disconnect", "Telegram diputus sementara."));
+$("#messaging-telegram-remove").addEventListener("click", async () => {
+  if (!await dialogConfirm("Hapus token Telegram dan semua chat Telegram yang dipasangkan?")) return;
+  try { await api("/api/ai/messaging/telegram", {method:"DELETE", body:{}}); toast("Konfigurasi Telegram dihapus."); await loadMessaging(); }
+  catch (error) { toast(error.message, true); }
+});
+$("#messaging-whatsapp-install").addEventListener("click", async () => {
+  const button = $("#messaging-whatsapp-install");
+  button.disabled = true; button.textContent = "Memasang dependensi…";
+  try { await api("/api/ai/messaging/whatsapp/install", {method:"POST", body:{}}); toast("Dependensi WhatsApp berhasil dipasang."); await loadMessaging(); }
+  catch (error) { toast(error.message, true); await loadMessaging().catch(() => {}); }
+  finally { button.disabled = false; }
+});
+$("#messaging-whatsapp-start").addEventListener("click", () => runMessagingAction("whatsapp/start", "WhatsApp bridge dimulai. Tunggu QR muncul."));
+$("#messaging-whatsapp-stop").addEventListener("click", () => runMessagingAction("whatsapp/stop", "WhatsApp bridge diputus sementara."));
+$("#messaging-whatsapp-logout").addEventListener("click", async () => {
+  if (!await dialogConfirm("Logout WhatsApp dan hapus seluruh kredensial perangkat tertaut dari server? Kamu perlu memindai QR lagi untuk menyambungkan kembali.")) return;
+  try { await api("/api/ai/messaging/whatsapp/logout", {method:"POST", body:{}}); toast("Sesi WhatsApp dihapus."); await loadMessaging(); }
+  catch (error) { toast(error.message, true); }
+});
+$("#messaging-refresh").addEventListener("click", () => loadMessaging().catch(error => toast(error.message, true)));
+$("#messaging-pairing-list").addEventListener("click", async event => {
+  const approve = event.target.closest("[data-msg-pair-approve]");
+  const reject = event.target.closest("[data-msg-pair-reject]");
+  const target = approve || reject;
+  if (!target) return;
+  target.disabled = true;
+  const id = target.dataset.msgPairApprove || target.dataset.msgPairReject;
+  try {
+    await api("/api/ai/messaging/pairings/" + encodeURIComponent(id) + (approve ? "/approve" : "/reject"), {method:"POST", body:{}});
+    toast(approve ? "Chat berhasil dipasangkan." : "Permintaan pairing ditolak.");
+    await loadMessaging();
+  } catch (error) { target.disabled = false; toast(error.message, true); }
+});
+$("#messaging-connection-list").addEventListener("click", async event => {
+  const remove = event.target.closest("[data-msg-connection-remove]");
+  if (!remove) return;
+  if (!await dialogConfirm("Cabut akses chat " + remove.dataset.msgChatId + "? Riwayat percakapannya juga akan dihapus.")) return;
+  remove.disabled = true;
+  try {
+    await api("/api/ai/messaging/connections/" + encodeURIComponent(remove.dataset.msgConnectionRemove) + "/" + encodeURIComponent(remove.dataset.msgChatId), {method:"DELETE", body:{}});
+    toast("Akses chat dicabut.");
+    await loadMessaging();
+  } catch (error) { remove.disabled = false; toast(error.message, true); }
 });
 $("#ai-chat-messages").addEventListener("click",async event=>{
   const approve=event.target.closest("[data-ai-deploy-approve]");if(!approve)return;

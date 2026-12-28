@@ -23,6 +23,7 @@ A custom, lightweight homelab control panel for Armbian devices such as the HG68
 - In-browser UTF-8 text editor (up to 1 MB), with syntax highlighting where editor assets are available and automatic backups before saving
 - Installable Progressive Web App (PWA) shell for supported browsers; offline cache is limited to static UI assets and never caches API responses
 - OpenAI-compatible multi-provider AI Gateway with provider fallback, separately managed client API keys, and a deployment assistant for approval-gated App Store installs
+- Messaging Gateway for Telegram Bot API long polling and WhatsApp Web through Baileys (no Meta Cloud API), with per-chat sessions, dashboard pairing approval, and persistent allowlists
 
 ## OS-aware installation
 
@@ -177,3 +178,14 @@ A reading is not guaranteed to represent whole-system wall power. A CPU/SoC ener
 ## NexthiraHome application update checker
 
 The System page compares the installed source commit (recorded by `install.sh`) with the latest commit on the repository's `main` branch. When an update is available, the dashboard shows the update command. It does not pull code or restart services automatically.
+
+
+## AI Messaging Gateway
+
+The AI page can connect Telegram and WhatsApp to the configured NexthiraHome AI provider. Telegram uses Bot API long polling, so the host does not need a public webhook endpoint. Create a bot with BotFather and enter its token in **AI Assistant → Messaging Gateway**.
+
+WhatsApp uses Baileys to link an existing WhatsApp account through **Linked devices**. It does not use the Meta Cloud API. The WhatsApp adapter requires Node.js 20 or later and npm; install those with the host OS package manager, then use **Install bridge dependencies** in the dashboard. The bridge pins Baileys 7.3.1.
+
+New chats are untrusted until approved from the dashboard. Only approved one-to-one chats can reach the AI. Sessions are stored separately per chat with restrictive file permissions. The /reset command clears one chat's history. Bot-generated App Store install proposals are not executed automatically; they must still be approved from the NexthiraHome dashboard.
+
+WhatsApp Web automation through Baileys is unofficial and may be affected by protocol changes or WhatsApp account restrictions. Use only an account you control and do not use the integration for unsolicited or bulk messaging. Groups and media/voice messages are not processed in this initial version.

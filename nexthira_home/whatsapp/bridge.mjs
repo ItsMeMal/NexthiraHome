@@ -1,0 +1,140 @@
+import fs from "node:fs";
+import path from "node:path";
+import readline from "node:readline";
+import makeWASocket, { Browsers, useMultiFileAuthState } from "@whiskeysockets/baileys";
+import QRCode from "qrcode";
+import pino from "pino";
+
+process.umask(0o077);
+
+const authDir = path.resolve(process.argv[2] || "./auth");
+fs.mkdirSync(authDir, { recursive: true, mode: 0o700 });
+
+function emit(event) {
+  try {
+    process.stdout.write(JSON.stringify(event) + "\n");
+  } catch (_) {}
+}
+
+let socket = null;
+let stopped = false;
+let reconnectTimer = null;
+let reconnectDelay = 2500;
+
+async function connect() {
+  if (stopped) return;
+  try {
+    const { state, saveCreds } = await useMultiFileAuthState(authDir);
+    socket = makeWASocket({
+      auth: state,
+      logger: pino({ level: "silent" }),
+      browser: Browsers.ubuntu("Chrome"),
+      printQRInTerminal: false,
+      markOnlineOnConnect: false,
+      syncFullHistory: false,
+      shouldSyncHistoryMessage: () => false
+    });
+
+    socket.ev.on("creds.update", saveCreds);
+    socket.ev.on("connection.update", async update => {
+      if (update.qr) {
+        try {
+          const data = await QRCode.toDataURL(update.qr, { width: 300, margin: 1, errorCorrectionLevel: "M" });
+          emit({ event: "qr", data });
+        } catch (error) {
+          emit({ event: "error", message: "Could not render WhatsApp pairing QR: " + String(error.message || error).slice(0, 160) });
+        }
+      }
+      if (update.connection === "open") {
+        reconnectDelay = 2500;
+        emit({ event: "status", status: "connected" });
+      }
+      if (update.connection === "close") {
+        const code = update.lastDisconnect?.error?.output?.statusCode || 0;
+        socket = null;
+        if (stopped) return;
+        if (code === 401) {
+          emit({ event: "status", status: "logged_out" });
+          try { fs.rmSync(authDir, { recursive: true, force: true }); } catch (_) {}
+          fs.mkdirSync(authDir, { recursive: true, mode: 0o700 });
+          reconnectDelay = 2500;
+        } else {
+          emit({ event: "status", status: "reconnecting" });
+          emit({ event: "error", message: "WhatsApp connection closed (code " + String(code) + "). Reconnecting." });
+          reconnectDelay = Math.min(Math.max(reconnectDelay * 1.7, 2500), 30000);
+        }
+        if (!reconnectTimer) {
+          reconnectTimer = setTimeout(() => {
+            reconnectTimer = null;
+            connect().catch(error => emit({ event: "error", message: String(error.message || error).slice(0, 220) }));
+          }, reconnectDelay);
+        }
+      }
+    });
+
+    socket.ev.on("messages.upsert", async event => {
+      if (event.type !== "notify") return;
+      for (const message of event.messages || []) {
+        if (!message || message.key?.fromMe) continue;
+        const jid = String(message.key?.remoteJid || "");
+        if (!jid || jid === "status@broadcast" || jid.endsWith("@g.us") || jid.endsWith("@broadcast")) continue;
+        const body = message.message || {};
+        const text = body.conversation
+          || body.extendedTextMessage?.text
+          || body.imageMessage?.caption
+          || body.videoMessage?.caption
+          || body.documentMessage?.caption
+          || "";
+        if (!text || typeof text !== "string") continue;
+        emit({
+          event: "message",
+          chat_id: jid,
+          name: String(message.pushName || jid.split("@")[0]).slice(0, 100),
+          text: text.slice(0, 12000)
+        });
+      }
+    });
+  } catch (error) {
+    emit({ event: "error", message: String(error.message || error).slice(0, 220) });
+    emit({ event: "status", status: "error" });
+    if (!stopped && !reconnectTimer) {
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        connect().catch(err => emit({ event: "error", message: String(err.message || err).slice(0, 220) }));
+      }, reconnectDelay);
+    }
+  }
+}
+
+const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+input.on("line", async line => {
+  let command;
+  try { command = JSON.parse(line); } catch (_) { return; }
+  if (!command || typeof command !== "object") return;
+  if (command.op === "send") {
+    const jid = String(command.jid || "");
+    const text = String(command.text || "");
+    if (!socket || !jid || !text || text.length > 4000) return;
+    try {
+      await socket.sendMessage(jid, { text });
+    } catch (error) {
+      emit({ event: "error", message: "WhatsApp send failed: " + String(error.message || error).slice(0, 180) });
+    }
+  } else if (command.op === "disconnect") {
+    stopped = true;
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    try { socket?.end(undefined); } catch (_) {}
+    emit({ event: "status", status: "stopped" });
+    setTimeout(() => process.exit(0), 250);
+  } else if (command.op === "logout") {
+    stopped = true;
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    try { await socket?.logout(); } catch (_) {}
+    try { fs.rmSync(authDir, { recursive: true, force: true }); } catch (_) {}
+    emit({ event: "status", status: "logged_out" });
+    setTimeout(() => process.exit(0), 250);
+  }
+});
+
+emit({ event: "status", status: "starting" });
+connect().catch(error => emit({ event: "error", message: String(error.message || error).slice(0, 220) }));
