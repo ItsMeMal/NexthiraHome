@@ -25,9 +25,9 @@ class LocalizationTests(unittest.TestCase):
 
     def test_service_worker_caches_the_current_localization_assets(self):
         worker = (ROOT / "web" / "service-worker.js").read_text(encoding="utf-8")
-        self.assertIn("nexthira-shell-v4", worker)
-        self.assertIn("i18n.js?v=20261223-bilingual-1", worker)
-        self.assertIn("app.js?v=20261223-bilingual-1", worker)
+        self.assertIn("nexthira-shell-v6", worker)
+        self.assertIn("i18n.js?v=20261224-bilingual-fix-1", worker)
+        self.assertIn("app.js?v=20261229-messaging-1", worker)
 
 
 if __name__ == "__main__":
