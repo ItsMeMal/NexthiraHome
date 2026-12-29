@@ -14,6 +14,16 @@ class OsCompatibilityTests(unittest.TestCase):
         self.assertEqual(values["PRETTY_NAME"], "Debian GNU/Linux 13 (trixie)")
         self.assertEqual(values["ID_LIKE"], "debian")
 
+    @patch.dict(os.environ, {}, clear=True)
+    @patch("nexthira_home.os_compat.sys.platform", "linux")
+    @patch("nexthira_home.os_compat.shutil.which")
+    def test_termux_is_detected_from_pkg_path_without_prefix_variables(self, which):
+        which.side_effect = lambda name: (
+            "/data/data/com.termux/files/usr/bin/pkg"
+            if name == "pkg" else None
+        )
+        self.assertTrue(os_compat._is_termux_runtime({}))
+
     @patch.dict(os.environ, {"PREFIX": "/data/data/com.termux/files/usr", "TERMUX_VERSION": "0.118"}, clear=True)
     @patch("nexthira_home.os_compat.sys.platform", "linux")
     @patch("nexthira_home.os_compat.platform.system", return_value="Linux")
