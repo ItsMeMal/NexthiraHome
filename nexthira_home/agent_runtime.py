@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Any
 
 
-DB_FILE = Path(os.environ.get("NEXTHIRA_AGENT_DB", "/var/lib/nexthira-home/agent.sqlite3"))
+DATA_DIR = Path(os.environ.get("NEXTHIRA_DATA_DIR", "/var/lib/nexthira-home"))
+DB_FILE = Path(os.environ.get("NEXTHIRA_AGENT_DB", str(DATA_DIR / "agent" / "agent.sqlite3")))
 MAX_MEMORIES = 500
 MAX_MEMORY_CHARS = 1200
 MAX_SKILLS = 100
