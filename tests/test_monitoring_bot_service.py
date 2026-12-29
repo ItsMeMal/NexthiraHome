@@ -115,6 +115,17 @@ class MonitoringBotServiceTests(unittest.TestCase):
         self.assertTrue(service._quiet_hours_active(overnight, datetime(2026, 12, 30, 6, 0, tzinfo=timezone.utc)))
         self.assertFalse(service._quiet_hours_active(overnight, datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)))
 
+
+    def test_notification_filter_respects_metric_and_recovery_switches(self):
+        settings = {
+            "metrics": {"cpu": False, "memory": True, "disk": True, "temperature": True},
+            "send_recovery": False,
+            "quiet_hours": {"enabled": False, "start": "22:00", "end": "07:00"},
+        }
+        self.assertFalse(service._notification_allows_alert({"metric": "cpu", "event_type": "raised"}, settings))
+        self.assertFalse(service._notification_allows_alert({"metric": "memory", "event_type": "recovered"}, settings))
+        self.assertTrue(service._notification_allows_alert({"metric": "memory", "event_type": "raised"}, settings))
+
     def test_status_exposes_notification_settings_and_approved_subscriptions_only(self):
         service._write_config({
             "token": "hidden-token",
