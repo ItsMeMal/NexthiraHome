@@ -18,8 +18,6 @@ from typing import Any, Callable
 
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 
-from . import monitoring_bot
-
 CONFIG_DIR = Path(os.environ.get("NEXTHIRA_CONFIG_DIR", "/etc/nexthira-home"))
 CONFIG_PATH = Path(os.environ.get("NEXTHIRA_MESSAGING_CONFIG_FILE", str(CONFIG_DIR / "messaging.json")))
 DATA_DIR = Path(os.environ.get("NEXTHIRA_DATA_DIR", "/var/lib/nexthira-home"))
@@ -49,9 +47,6 @@ _WHATSAPP_RUNTIME: dict[str, Any] = {
 }
 _BACKGROUND_TASKS: list[asyncio.Task[Any]] = []
 _CHAT_SEMAPHORE = asyncio.Semaphore(2)
-_LAST_SENSOR_SAMPLE: dict[str, float] = {}
-SENSOR_SAMPLE_COOLDOWN_SECONDS = 15
-
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -229,84 +224,7 @@ def _remove_connection(platform: str, chat_id: str) -> None:
     sessions = data.get("sessions") if isinstance(data.get("sessions"), dict) else {}
     sessions.pop(platform + ":" + chat_id, None)
     data["sessions"] = sessions
-    subscriptions = data.get("monitoring_subscriptions") if isinstance(data.get("monitoring_subscriptions"), list) else []
-    data["monitoring_subscriptions"] = [
-        item for item in subscriptions
-        if not (isinstance(item, dict) and item.get("platform") == platform and str(item.get("chat_id")) == chat_id)
-    ]
     _write_config(data)
-
-
-def _set_monitoring_subscription(platform: str, chat_id: str, user_id: str, enabled: bool) -> None:
-    data = _read_config()
-    subscriptions = data.get("monitoring_subscriptions")
-    if not isinstance(subscriptions, list):
-        subscriptions = []
-    subscriptions = [
-        item for item in subscriptions
-        if not (
-            isinstance(item, dict)
-            and item.get("platform") == platform
-            and str(item.get("chat_id") or "") == str(chat_id)
-        )
-    ]
-    if enabled:
-        subscriptions.append({
-            "platform": platform,
-            "chat_id": str(chat_id)[:160],
-            "user_id": str(user_id)[:160],
-            "enabled": True,
-        })
-    data["monitoring_subscriptions"] = subscriptions[:MAX_ALLOWED_CHATS]
-    _write_config(data)
-
-
-async def _monitoring_alert_loop() -> None:
-    while True:
-        try:
-            data = _read_config()
-            allowed = {
-                (item["platform"], item["chat_id"], item.get("user_id", ""))
-                for item in _allowed_chats(data)
-            }
-            subscriptions = data.get("monitoring_subscriptions")
-            if isinstance(subscriptions, list):
-                for item in subscriptions[:MAX_ALLOWED_CHATS]:
-                    if not isinstance(item, dict) or item.get("enabled") is not True:
-                        continue
-                    platform = str(item.get("platform") or "")
-                    chat_id = str(item.get("chat_id") or "")
-                    user_id = str(item.get("user_id") or "")
-                    if platform not in {"telegram", "whatsapp"} or not chat_id:
-                        continue
-                    if not any(
-                        allowed_platform == platform
-                        and allowed_chat == chat_id
-                        and (not allowed_user or not user_id or allowed_user == user_id)
-                        for allowed_platform, allowed_chat, allowed_user in allowed
-                    ):
-                        continue
-                    recipient_key = platform + ":" + chat_id
-                    pending = await asyncio.to_thread(
-                        monitoring_bot.pending_alert_deliveries, recipient_key
-                    )
-                    for alert in pending:
-                        try:
-                            await _send_channel(
-                                platform, chat_id,
-                                monitoring_bot.format_alert_notification(alert),
-                            )
-                        except Exception:
-                            break
-                        await asyncio.to_thread(
-                            monitoring_bot.mark_alert_delivered,
-                            int(alert["id"]), recipient_key, str(alert["event_type"]),
-                        )
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            pass
-        await asyncio.sleep(15)
 
 
 def _telegram_api(token: str, method: str, payload: dict[str, Any] | None = None, timeout: int = 35) -> Any:
@@ -434,10 +352,10 @@ async def _handle_incoming(platform: str, chat_id: str, user_id: str, name: str,
         pairing, created = _record_pairing(platform, chat_id, user_id, name)
         if created or message.startswith("/start"):
             reply = (
-                "NexthiraHome AI is not paired with this chat yet.\n"
-                "Open the NexthiraHome dashboard → AI Assistant → Messaging Gateway, "
-                "then approve this pairing request.\n"
-                "Verification code: " + pairing["code"] + "\n"
+                "NexthiraHome AI Agent is not paired with this chat yet.\\n"
+                "Open NexthiraHome → AI Assistant → Messaging Gateway, "
+                "then approve this pairing request.\\n"
+                "Verification code: " + pairing["code"] + "\\n"
                 "No messages are processed before approval."
             )
             try:
@@ -446,38 +364,14 @@ async def _handle_incoming(platform: str, chat_id: str, user_id: str, name: str,
                 pass
         return
 
-    parsed_command = monitoring_bot.parse_command(message)
-    if parsed_command:
-        command, arguments = parsed_command
-        if command == "/subscribe":
-            _set_monitoring_subscription(platform, chat_id, user_id, True)
-            response = "Monitoring notifications enabled for this chat. Use /unsubscribe to stop them."
-        elif command == "/unsubscribe":
-            _set_monitoring_subscription(platform, chat_id, user_id, False)
-            response = "Monitoring notifications disabled for this chat. You can still use monitoring commands."
-        else:
-            if command == "/sensors":
-                sensor_key = platform + ":" + chat_id
-                now = time.monotonic()
-                last_sample = _LAST_SENSOR_SAMPLE.get(sensor_key, 0.0)
-                if now - last_sample < SENSOR_SAMPLE_COOLDOWN_SECONDS:
-                    remaining = int(SENSOR_SAMPLE_COOLDOWN_SECONDS - (now - last_sample)) + 1
-                    response = f"Sensor scan is rate-limited. Try again in {remaining} seconds."
-                else:
-                    _LAST_SENSOR_SAMPLE[sensor_key] = now
-                    if len(_LAST_SENSOR_SAMPLE) > MAX_ALLOWED_CHATS:
-                        _LAST_SENSOR_SAMPLE.pop(next(iter(_LAST_SENSOR_SAMPLE)))
-                    response = await asyncio.to_thread(
-                        monitoring_bot.build_response, command, arguments
-                    )
-            else:
-                response = await asyncio.to_thread(
-                    monitoring_bot.build_response, command, arguments
-                )
-        await _send_channel(platform, chat_id, response)
+    command = message.split(maxsplit=1)[0].split("@", 1)[0].lower() if message.startswith("/") else ""
+    if command in {"/start", "/help"}:
+        await _send_channel(
+            platform, chat_id,
+            "🤖 NexthiraHome AI Agent is ready.\\n"
+            "Send a question or describe a task. Use /reset to clear this chat's conversation history."
+        )
         return
-
-    command = message.split()[0].lower() if message.startswith("/") else ""
     if command == "/reset":
         data = _read_config()
         sessions = data.get("sessions") if isinstance(data.get("sessions"), dict) else {}
@@ -485,6 +379,9 @@ async def _handle_incoming(platform: str, chat_id: str, user_id: str, name: str,
         data["sessions"] = sessions
         _write_config(data)
         await _send_channel(platform, chat_id, "Conversation history cleared for this chat.")
+        return
+    if command.startswith("/"):
+        await _send_channel(platform, chat_id, "Unknown AI Agent command. Send a message to start a task, or use /reset.")
         return
     answer = await _agent_reply(platform, chat_id, message)
     await _send_channel(platform, chat_id, answer)
@@ -780,11 +677,6 @@ def _disconnect_telegram(remove: bool = False) -> None:
         data["pending_pairings"] = [item for item in _pending_pairings(data) if item.get("platform") != "telegram"]
         sessions = data.get("sessions") if isinstance(data.get("sessions"), dict) else {}
         data["sessions"] = {key: value for key, value in sessions.items() if not key.startswith("telegram:")}
-        subscriptions = data.get("monitoring_subscriptions") if isinstance(data.get("monitoring_subscriptions"), list) else []
-        data["monitoring_subscriptions"] = [
-            item for item in subscriptions
-            if not (isinstance(item, dict) and item.get("platform") == "telegram")
-        ]
     _write_config(data)
     _TELEGRAM_RUNTIME["connected"] = False
 
@@ -794,8 +686,8 @@ async def _approve_and_notify(pairing_id: str) -> dict[str, Any]:
     try:
         await _send_channel(
             approved["platform"], approved["chat_id"],
-            "Your NexthiraHome pairing is approved. Use /help for monitoring commands, "
-            "or send a normal message to talk to your configured AI provider. Use /reset to clear chat history."
+            "✅ Your NexthiraHome AI Agent pairing is approved. Send a question or task to begin. "
+            "Use /reset to clear this chat's conversation history."
         )
     except Exception as exc:
         approved["notification_error"] = str(exc)[:180]
@@ -880,11 +772,6 @@ def build_messaging_router(
         data["pending_pairings"] = [item for item in _pending_pairings(data) if item.get("platform") != "whatsapp"]
         sessions = data.get("sessions") if isinstance(data.get("sessions"), dict) else {}
         data["sessions"] = {key: value for key, value in sessions.items() if not key.startswith("whatsapp:")}
-        subscriptions = data.get("monitoring_subscriptions") if isinstance(data.get("monitoring_subscriptions"), list) else []
-        data["monitoring_subscriptions"] = [
-            item for item in subscriptions
-            if not (isinstance(item, dict) and item.get("platform") == "whatsapp")
-        ]
         _write_config(data)
         await _bridge_write({"op": "logout"})
         await asyncio.sleep(1)
@@ -931,7 +818,6 @@ def register_messaging(
         _BACKGROUND_TASKS.clear()
         _BACKGROUND_TASKS.append(asyncio.create_task(_telegram_poll_loop(), name="nexthira-telegram"))
         _BACKGROUND_TASKS.append(asyncio.create_task(_whatsapp_supervisor(), name="nexthira-whatsapp"))
-        _BACKGROUND_TASKS.append(asyncio.create_task(_monitoring_alert_loop(), name="nexthira-monitoring-alerts"))
 
     @app.on_event("shutdown")
     async def _stop_messaging_workers() -> None:
