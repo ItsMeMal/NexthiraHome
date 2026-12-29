@@ -27,7 +27,9 @@ A custom, lightweight homelab control panel for Armbian devices such as the HG68
 
 ## OS-aware installation
 
-The installer detects the OS family, package manager, init system, architecture and available host commands. Supported package manager paths are APT (Debian, Ubuntu, Armbian), DNF (Fedora / RHEL-family), Pacman (Arch-family), APK (Alpine), and pkg (Android / Termux).
+The installer detects Android/Termux before selecting a Linux package path, then detects the OS family, package manager, init system, architecture and available host commands. Android detection fails closed: if Android is detected but a usable Termux package environment is not found, installation stops instead of attempting Linux package commands. Supported package manager paths are APT (Debian, Ubuntu, Armbian), DNF (Fedora / RHEL-family), Pacman (Arch-family), APK (Alpine), and pkg (Android / Termux).
+
+The installer provisions Python and the OS packages needed by the dashboard when they are missing. It also ensures Node.js 20+ and npm for the optional WhatsApp bridge, targeting Node.js 24 LTS; Debian/Ubuntu/Armbian APT systems use the official NodeSource 24.x repository when their bundled Node.js is too old. If Node.js cannot be provisioned on a platform, the dashboard still installs, but the WhatsApp bridge remains unavailable until Node.js 20+ and npm are installed. WhatsApp's JavaScript packages are installed on demand from the Messaging Gateway setup panel. The installer does not install Docker or database servers automatically because those are optional services. It uses an already active systemd/OpenRC init system rather than replacing or installing a new init system.
 
 ### Linux — one command
 
