@@ -8,8 +8,8 @@ const SHELL_ASSETS = [
   "/assets/feature-components.css?v=20261222-file-editor-ai-1",
   "/assets/proxmox-monitoring.css?v=20261230-monitoring-bot-1",
   "/assets/monitoring-bot.css?v=20261230-monitoring-bot-1",
-  "/assets/i18n.js?v=20261230-proxmox-1",
-  "/assets/app.js?v=20261230-proxmox-1"
+  "/assets/i18n.js?v=20261230-monitoring-bot-1",
+  "/assets/app.js?v=20261230-monitoring-bot-1"
 ];
 
 self.addEventListener("install", event => {
