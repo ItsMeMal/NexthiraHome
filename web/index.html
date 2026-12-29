@@ -25,7 +25,8 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" href="/assets/app-icon-192.png" />
   <link rel="stylesheet" href="/assets/feature-components.css?v=20261222-file-editor-ai-1">
-  <link rel="stylesheet" href="/assets/proxmox-monitoring.css?v=20261230-proxmox-1">
+  <link rel="stylesheet" href="/assets/proxmox-monitoring.css?v=20261230-monitoring-bot-1">
+  <link rel="stylesheet" href="/assets/monitoring-bot.css?v=20261230-monitoring-bot-1">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css">
@@ -1772,30 +1773,95 @@
           </div>
         </div>
 
-        <section class="card p-5 sm:p-6 space-y-4" id="monitoring-bot-card">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div><h2 class="font-bold text-[16px]">NexthiraHome Monitoring Bot</h2><p class="text-[12px] mt-1" style="color:var(--text-3);">Dedicated Telegram bot with inline menu, formatted reports, alert notifications, and its own pairing list.</p></div>
-            <span id="monitoring-bot-status" class="pill pill-muted">Not configured</span>
-          </div>
-          <div class="rounded-xl border p-3 text-[11.5px] leading-relaxed" style="border-color:var(--line-soft);background:var(--surface-2);color:var(--text-2);">
-            This is a separate Telegram bot from the AI Agent Messaging Gateway. Create a second bot with BotFather and use its own token here. Its chats, token, and subscriptions are isolated.
-          </div>
-          <form id="monitoring-bot-form" class="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-2">
-            <label class="lbl min-w-0">Telegram bot token<input id="monitoring-bot-token" class="inp font-mono" type="password" autocomplete="new-password" placeholder="123456789:monitoring-bot-token" required /></label>
-            <div class="flex items-end"><button id="monitoring-bot-connect" type="submit" class="btn btn-primary btn-sm">Save & connect</button></div>
-          </form>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <p id="monitoring-bot-meta" class="text-[11px]" style="color:var(--text-3);">Token is stored on the server; it is never returned to the browser.</p>
-            <div class="flex flex-wrap gap-2">
-              <button type="button" id="monitoring-bot-toggle" class="btn btn-sm" disabled>Disable bot</button>
-              <button type="button" id="monitoring-bot-remove" class="btn btn-sm btn-danger" disabled>Remove token</button>
+        <section class="mbot-panel" id="monitoring-bot-card" aria-labelledby="monitoring-bot-title">
+          <header class="mbot-header">
+            <div class="min-w-0">
+              <div class="mbot-eyebrow">TELEGRAM · SERVER MONITORING</div>
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 id="monitoring-bot-title">NexthiraHome Monitoring Bot</h2>
+                <span id="monitoring-bot-status" class="pill pill-muted">Belum dikonfigurasi</span>
+              </div>
+              <p>Bot Telegram khusus untuk status server dan notifikasi alert. Konfigurasinya terpisah dari AI Agent.</p>
             </div>
+            <div class="mbot-header-meta">
+              <span id="monitoring-bot-meta">Token belum disimpan.</span>
+              <button type="button" id="monitoring-bot-toggle" class="btn btn-sm" disabled>Nonaktifkan bot</button>
+            </div>
+          </header>
+
+          <div class="mbot-grid">
+            <section class="mbot-section">
+              <div class="mbot-section-heading">
+                <div><span class="mbot-kicker">01 / CONNECTION</span><h3>Koneksi bot Telegram</h3></div>
+                <span class="mbot-section-icon">↗</span>
+              </div>
+              <p class="mbot-description">Masukkan token dari BotFather untuk bot monitoring yang khusus. Ini bukan token Telegram pada halaman Asisten AI.</p>
+              <form id="monitoring-bot-form" class="mbot-token-form">
+                <label class="lbl">Token bot Monitoring Bot
+                  <input id="monitoring-bot-token" class="inp font-mono" type="password" autocomplete="new-password" placeholder="123456789:monitoring-bot-token" required />
+                </label>
+                <button id="monitoring-bot-connect" type="submit" class="btn btn-primary btn-sm">Simpan & hubungkan</button>
+              </form>
+              <div class="mbot-inline-actions">
+                <span id="monitoring-bot-token-state">Token tidak pernah dikirim kembali ke browser.</span>
+                <button type="button" id="monitoring-bot-remove" class="btn btn-sm btn-danger" disabled>Hapus token</button>
+              </div>
+              <p id="monitoring-bot-error" class="hidden mbot-error" role="status" aria-live="polite"></p>
+            </section>
+
+            <section class="mbot-section">
+              <div class="mbot-section-heading">
+                <div><span class="mbot-kicker">02 / ALERT DELIVERY</span><h3>Pengaturan notifikasi</h3></div>
+                <span class="mbot-section-icon">⌁</span>
+              </div>
+              <p class="mbot-description">Pilih alert yang dikirim bot. Ambang batas angka tetap mengikuti pengaturan pada bagian Batas peringatan di halaman ini.</p>
+              <form id="monitoring-bot-settings-form" class="space-y-3">
+                <div class="mbot-metric-grid">
+                  <label class="mbot-switch-row"><span><strong>CPU</strong><small>Pemakaian prosesor</small></span><input id="monitoring-bot-alert-cpu" type="checkbox" checked /></label>
+                  <label class="mbot-switch-row"><span><strong>RAM</strong><small>Penggunaan memori</small></span><input id="monitoring-bot-alert-memory" type="checkbox" checked /></label>
+                  <label class="mbot-switch-row"><span><strong>Disk</strong><small>Ruang penyimpanan</small></span><input id="monitoring-bot-alert-disk" type="checkbox" checked /></label>
+                  <label class="mbot-switch-row"><span><strong>Suhu</strong><small>Temperatur perangkat</small></span><input id="monitoring-bot-alert-temperature" type="checkbox" checked /></label>
+                </div>
+                <label class="mbot-switch-row mbot-recovery-row"><span><strong>Kirim notifikasi pemulihan</strong><small>Beri tahu saat metrik kembali normal</small></span><input id="monitoring-bot-send-recovery" type="checkbox" checked /></label>
+                <div class="mbot-quiet-box">
+                  <label class="mbot-switch-row"><span><strong>Quiet hours / jam senyap</strong><small>Menunda pengiriman alert pada jam tertentu</small></span><input id="monitoring-bot-quiet-enabled" type="checkbox" /></label>
+                  <div class="mbot-time-grid">
+                    <label class="lbl">Mulai
+                      <input id="monitoring-bot-quiet-start" class="inp" type="time" value="22:00" disabled />
+                    </label>
+                    <label class="lbl">Selesai
+                      <input id="monitoring-bot-quiet-end" class="inp" type="time" value="07:00" disabled />
+                    </label>
+                  </div>
+                  <p>Jam senyap mengikuti zona waktu lokal server NexthiraHome.</p>
+                </div>
+                <div class="mbot-settings-footer">
+                  <span id="monitoring-bot-settings-status">Pengaturan belum diubah.</span>
+                  <button type="submit" id="monitoring-bot-settings-save" class="btn btn-primary btn-sm">Simpan pengaturan bot</button>
+                </div>
+              </form>
+            </section>
           </div>
-          <p id="monitoring-bot-error" class="hidden text-[11px]" style="color:var(--bad);" role="status" aria-live="polite"></p>
-          <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 border-t pt-4" style="border-color:var(--line-soft);">
-            <div class="space-y-2"><div class="flex items-center justify-between gap-2"><h3 class="font-bold text-[13px]">Pairing requests</h3><span id="monitoring-bot-pending-count" class="pill pill-muted">0 pending</span></div><div id="monitoring-bot-pairing-list" class="space-y-2"><p class="text-[12px]" style="color:var(--text-3);">No pending requests.</p></div></div>
-            <div class="space-y-2"><div class="flex items-center justify-between gap-2"><h3 class="font-bold text-[13px]">Approved chats</h3><span id="monitoring-bot-connection-count" class="pill pill-muted">0 chats</span></div><div id="monitoring-bot-connection-list" class="space-y-2"><p class="text-[12px]" style="color:var(--text-3);">No approved chats.</p></div></div>
+
+          <section class="mbot-test-strip">
+            <div><strong>Kirim pesan uji</strong><p>Pastikan token dan pengiriman pesan Telegram sudah berfungsi.</p></div>
+            <div class="mbot-test-actions">
+              <select id="monitoring-bot-test-chat" class="sel" aria-label="Pilih chat untuk pesan uji"><option value="">Pilih chat yang disetujui</option></select>
+              <button type="button" id="monitoring-bot-test-send" class="btn btn-sm" disabled>Kirim tes Telegram</button>
+            </div>
+          </section>
+
+          <div class="mbot-list-grid">
+            <section class="mbot-list-section">
+              <div class="mbot-list-heading"><div><span class="mbot-kicker">03 / PAIRING</span><h3>Permintaan pairing</h3></div><span id="monitoring-bot-pending-count" class="pill pill-muted">0 menunggu</span></div>
+              <div id="monitoring-bot-pairing-list" class="mbot-list-body"><p class="mbot-empty">Belum ada permintaan pairing.</p></div>
+            </section>
+            <section class="mbot-list-section">
+              <div class="mbot-list-heading"><div><span class="mbot-kicker">04 / ACCESS</span><h3>Chat yang diizinkan</h3></div><span id="monitoring-bot-connection-count" class="pill pill-muted">0 chat</span></div>
+              <div id="monitoring-bot-connection-list" class="mbot-list-body"><p class="mbot-empty">Belum ada chat yang dipasangkan.</p></div>
+            </section>
           </div>
+          <p class="mbot-footnote">Bot ini tidak menggunakan token, chat, atau sesi AI Agent. Chat harus disetujui sebelum menerima data server. Perintah Telegram tetap bersifat read-only.</p>
         </section>
         <div id="monitor-stat-grid" class="grid grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
         <div class="card p-5 sm:p-6 space-y-4">
@@ -2427,8 +2493,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/markdown/markdown.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/searchcursor.min.js"></script>
-  <script src="/assets/i18n.js?v=20261230-proxmox-1"></script>
-  <script src="/assets/app.js?v=20261230-proxmox-1"></script>
+  <script src="/assets/i18n.js?v=20261230-monitoring-bot-1"></script>
+  <script src="/assets/app.js?v=20261230-monitoring-bot-1"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
