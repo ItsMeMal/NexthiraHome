@@ -4,6 +4,7 @@ import asyncio
 import html
 import json
 import os
+import re
 import secrets
 import tempfile
 import time
@@ -277,6 +278,21 @@ def _approve_pairing(pairing_id: str) -> dict[str, Any]:
     data["pending_pairings"] = [row for row in pending if row.get("id") != pairing_id]
     _write_config(data)
     return approved
+
+
+
+def _remove_connection(chat_id: str) -> None:
+    data = _read_config()
+    allowed = _allowed_chats(data)
+    if not any(item["chat_id"] == str(chat_id) for item in allowed):
+        raise HTTPException(404, "Approved monitoring chat not found.")
+    data["allowed_chats"] = [item for item in allowed if item["chat_id"] != str(chat_id)]
+    subscriptions = data.get("subscriptions")
+    if not isinstance(subscriptions, list):
+        subscriptions = []
+    data["subscriptions"] = [str(value) for value in subscriptions if str(value) != str(chat_id)]
+    _write_config(data)
+
 
 
 def _set_subscription(chat_id: str, enabled: bool) -> None:
@@ -704,10 +720,7 @@ def build_monitoring_bot_router(
     @router.delete("/connections/{chat_id}")
     async def remove_connection(chat_id: str, request: Request):
         write_guard(request)
-        data = _read_config()
-        data["allowed_chats"] = [item for item in _allowed_chats(data) if item["chat_id"] != chat_id]
-        data["subscriptions"] = [str(item) for item in data.get("subscriptions", []) if str(item) != chat_id]
-        _write_config(data)
+        _remove_connection(chat_id)
         return _public_status()
 
     return router
