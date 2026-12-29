@@ -35,12 +35,32 @@ def _read_os_release() -> dict[str, str]:
     return {}
 
 
+def _is_termux_runtime(env: dict[str, str]) -> bool:
+    if not sys.platform.startswith("linux"):
+        return False
+
+    prefix = env.get("PREFIX", "")
+    if prefix and prefix.endswith("/com.termux/files/usr") and (Path(prefix) / "bin" / "pkg").is_file():
+        return True
+
+    pkg_path = shutil.which("pkg") or ""
+    if "/com.termux/files/usr/bin/pkg" in pkg_path:
+        return True
+    if env.get("TERMUX_VERSION") and pkg_path:
+        return True
+
+    for candidate in (
+        Path("/data/data/com.termux/files/usr"),
+        Path("/data/user/0/com.termux/files/usr"),
+    ):
+        if (candidate / "bin" / "pkg").is_file():
+            return True
+    return False
+
+
 def detect_environment() -> dict[str, Any]:
     env = os.environ
-    prefix = env.get("PREFIX", "")
-    termux = sys.platform.startswith("linux") and (
-        "/com.termux/" in prefix or prefix.endswith("/com.termux/files/usr") or bool(env.get("TERMUX_VERSION"))
-    )
+    termux = _is_termux_runtime(env)
     system = platform.system()
     release = _read_os_release()
     os_id = "android" if termux else release.get("ID", system.lower() or "unknown")
