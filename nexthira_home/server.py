@@ -802,6 +802,7 @@ from .app_updates import build_update_router
 from .app_store import build_app_store_router
 from .ai_assistant import build_ai_router, build_ai_gateway_router
 from .messaging import register_messaging
+from .monitoring_bot_service import register_monitoring_bot
 
 app.include_router(build_storage_router(require_auth, require_post_origin, json_body))
 app.include_router(build_backup_router(require_auth, require_post_origin, json_body))
@@ -813,6 +814,7 @@ app.include_router(build_app_store_router(require_auth, require_post_origin, jso
 app.include_router(build_ai_router(require_auth, require_post_origin, json_body))
 app.include_router(build_ai_gateway_router())
 register_messaging(app, require_auth, require_post_origin, json_body)
+register_monitoring_bot(app, require_auth, require_post_origin, json_body)
 
 from .proxmox_manager import build_proxmox_router
 from .proxmox_monitoring import build_proxmox_monitoring_router
