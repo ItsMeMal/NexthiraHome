@@ -107,6 +107,10 @@ def configure_network_mode(mode: Any) -> dict[str, Any]:
 def _number(value: Any) -> float | None:
     if isinstance(value, bool) or value is None:
         return None
+    if isinstance(value, str):
+        value = value.strip()
+        if value.count(",") == 1 and "." not in value:
+            value = value.replace(",", ".")
     try:
         result = float(value)
     except (TypeError, ValueError):
