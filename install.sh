@@ -137,6 +137,9 @@ start_app() {
     echo "NexthiraHome is already running (PID \$(cat "\$PID_FILE"))."; return 0
   fi
   cd "\$APP_DIR"
+  local bind_host
+  bind_host="\$("\$APP_DIR/.venv/bin/python" -c 'from nexthira_home.mobile_runtime import resolve_bind_host; print(resolve_bind_host())' 2>/dev/null || printf '127.0.0.1')"
+  export NEXTHIRA_HOST="\$bind_host"
   nohup "\$APP_DIR/.venv/bin/uvicorn" nexthira_home.server:app --host "\$NEXTHIRA_HOST" --port "\$NEXTHIRA_PORT" --workers 1 >> "\$LOG_DIR/nexthira-home.log" 2>&1 </dev/null &
   echo \$! > "\$PID_FILE"
   sleep 2
@@ -168,7 +171,7 @@ EOF
 if is_termux; then
   echo "[NexthiraHome] Android / Termux detected."
   pkg update -y
-  pkg install -y python bash clang make git procps iproute2 inetutils
+  pkg install -y python bash clang make git procps iproute2 inetutils termux-api
   APP_DIR="$HOME/.local/share/nexthira-home/app"
   CONFIG_DIR="$HOME/.config/nexthira-home"
   DATA_DIR="$HOME/.local/share/nexthira-home"
@@ -195,7 +198,8 @@ if is_termux; then
   echo "Start:   $PREFIX/bin/nexthira-home start"
   echo "Status:  $PREFIX/bin/nexthira-home status"
   echo "Logs:    $PREFIX/bin/nexthira-home logs"
-  echo "Open:    http://127.0.0.1:8787"
+  echo "Network: Settings > Android Phone Server"
+  echo "Open:    http://127.0.0.1:8787 (local-only by default)"
   echo "Termux uses Mobile mode; host administration features are marked unsupported."
   show_install_summary "Android / Termux" "http://127.0.0.1:8787" "nexthira-home launcher"
   exit 0
