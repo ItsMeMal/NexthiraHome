@@ -16,16 +16,16 @@ class InstallerOutputTests(unittest.TestCase):
         return self.script[start:end]
 
     def test_android_installation_fails_closed_before_linux_path(self):
-        self.assertIn("def is_android_runtime()", self.script)
-        self.assertIn("def resolve_termux_prefix()", self.script)
+        self.assertIn("is_android_runtime() {", self.script)
+        self.assertIn("resolve_termux_prefix() {", self.script)
         self.assertIn("/data/data/com.termux/files/usr", self.script)
         android_guard = self.script.index("if is_android_runtime && ! is_termux; then")
         linux_root_check = self.script.index('if [[ "$(id -u)" -ne 0 ]]')
         self.assertLess(android_guard, linux_root_check)
 
         bootstrap = (REPOSITORY_ROOT / "install-curl.sh").read_text(encoding="utf-8")
-        self.assertIn("def is_android_runtime()", bootstrap)
-        self.assertIn("def resolve_termux_prefix()", bootstrap)
+        self.assertIn("is_android_runtime() {", bootstrap)
+        self.assertIn("resolve_termux_prefix() {", bootstrap)
         self.assertLess(
             bootstrap.index("if is_android_runtime && ! is_termux; then"),
             bootstrap.index('if [[ "$(uname -s)" != "Linux" ]]')
