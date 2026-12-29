@@ -75,6 +75,16 @@ The AI assistant can inspect the curated App Store and prepare an install propos
 
 On Linux, the host backend runs as root because some dashboard controls administer services, users, packages, disks and power. Termux runs unprivileged as the Android app user and binds to localhost by default. Its optional LAN mode binds only to a detected private Wi-Fi/Ethernet IPv4 address and still requires the dashboard password. Use a trusted network and never configure public port forwarding for 8787. Android battery optimization and manufacturer process management may still stop background work; a Termux:Boot script and optional wake lock improve availability but cannot guarantee 24/7 uptime.
 
+## Monitoring Bot
+
+The Messaging Gateway includes a read-only monitoring bot for approved private Telegram and WhatsApp chats. Use `/help` to list commands. It reports CPU, RAM, disk, temperature, uptime, network interfaces, supported service status, monitoring alerts, and (on Android/Termux) battery and one-shot hardware sensor readings. Ordinary messages still go to the configured AI assistant.
+
+Use `/subscribe` in an approved chat to receive existing CPU, memory, disk, and temperature threshold alerts and recovery notices. Use `/unsubscribe` to stop notifications. Delivery is deduplicated per chat and checked by a background worker; only explicitly subscribed, still-approved chats receive alerts. Android sensor scans are on-demand and rate-limited. The bot does not offer arbitrary shell execution, file browsing, credential access, or device power/service controls.
+
+Battery/service failure alerts, configurable quiet hours, daily digests, and chat-managed threshold editing are not part of this MVP yet.
+
+See [docs/ANDROID_MONITORING_BOT_PLAN.md](docs/ANDROID_MONITORING_BOT_PLAN.md) for the implementation status and remaining phases.
+
 ## Service management
 
 On systemd hosts:
