@@ -565,8 +565,8 @@ def _explicit_agent_write_request(messages: list[dict[str, Any]], tool_name: str
         return False
 
     negative = re.search(
-        r"\\b(?:do not|don't|never|jangan|tidak usah|nggak usah|gak usah|ga usah)\\b.{0,48}"
-        r"\\b(?:remember|memorize|save|store|ingat|simpan|create|buat|bikin|add|tambah|update|ubah|delete|hapus|forget|lupakan)\\b",
+        r"\b(?:do not|don't|never|jangan|tidak usah|nggak usah|gak usah|ga usah)\b.{0,48}"
+        r"\b(?:remember|memorize|save|store|ingat|simpan|create|buat|bikin|add|tambah|update|ubah|delete|hapus|forget|lupakan)\b",
         text,
     )
     if negative:
@@ -574,17 +574,17 @@ def _explicit_agent_write_request(messages: list[dict[str, Any]], tool_name: str
 
     if tool_name == "remember_fact":
         return bool(re.search(
-            r"\\b(?:remember|memorize|save|store|keep in mind|catat|ingat|simpan)\\b", text
+            r"\b(?:remember|memorize|save|store|keep in mind|catat|ingat|simpan)\b", text
         ))
     if tool_name == "forget_memory":
         return bool(re.search(
-            r"\\b(?:forget|lupakan|hapus|delete|remove|erase)\\b.{0,60}\\b(?:memory|memori|ingatan|fact|fakta|that|this|it)\\b|"
-            r"\\b(?:forget|lupakan|hapus)\\b",
+            r"\b(?:forget|lupakan|hapus|delete|remove|erase)\b.{0,60}\b(?:memory|memori|ingatan|fact|fakta|that|this|it)\b|"
+            r"\b(?:forget|lupakan|hapus)\b",
             text,
         ))
     if tool_name == "save_agent_skill":
-        has_action = re.search(r"\\b(?:create|make|add|save|update|edit|buat|bikin|tambah|simpan|ubah)\\b", text)
-        has_skill = re.search(r"\\bskills?\\b", text)
+        has_action = re.search(r"\b(?:create|make|add|save|update|edit|buat|bikin|tambah|simpan|ubah)\b", text)
+        has_skill = re.search(r"\bskills?\b", text)
         return bool(has_action and has_skill)
     return False
 
