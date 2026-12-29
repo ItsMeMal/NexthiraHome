@@ -56,7 +56,10 @@ The System page shows each capability, its availability, and the reason when it 
 | Database Manager | Current adapter: Debian-family + APT + systemd | Disabled |
 | Docker App Store | Existing Docker runtime; automatic install currently requires Debian-family + APT + systemd | Disabled |
 | Host reboot / shutdown | Root plus systemd or OpenRC | Disabled |
-| Power readings | Linux powercap / hwmon sensors; automatic reference profile for explicitly supported hardware; optional manual override for unknown devices | Same detection and automatic profile lookup when the board is recognized; optional manual override if no preset exists |
+| Power readings | Linux powercap / hwmon sensors; automatic reference profile for explicitly supported hardware; optional manual override for unknown devices | Linux powercap / hwmon when exposed; Android battery API readings are reported separately and are not treated as whole-device Watt/kWh |
+| Android battery telemetry | — | Termux:API battery percentage, temperature, health, voltage, current and optional cycle count when the matching companion app and package are installed |
+| LAN dashboard access | Host listener configuration | Localhost by default; optional private Wi-Fi/Ethernet IPv4 binding, never an automatic all-interface bind |
+| Boot startup | systemd/OpenRC where available | Optional Termux:Boot script; requires the companion app to be installed and opened once |
 | File manager | Restricted by filesystem permissions | Restricted to the Termux user's home directory |
 | Backup / restore | Writable configured paths | Termux-owned application paths |
 
@@ -73,7 +76,7 @@ After installation:
 
 Open http://127.0.0.1:8787 in the same phone. The launcher stores the process ID and application logs under the Termux home directory. It is not an Android system service and does not automatically start after a reboot. Automatic startup can be configured separately with a compatible Termux boot add-on.
 
-The Termux file manager is intentionally confined to the Termux user's home directory. It cannot administer Android's host users, system services, block devices, or power state. Docker-in-Docker and the cPanel-style host administration features are not part of this mobile mode.
+The Termux file manager is intentionally confined to the Termux user's home directory. It cannot administer Android's host users, system services, block devices, or power state. Docker-in-Docker and the cPanel-style host administration features are not part of this mobile mode. The dashboard binds to localhost by default. Settings can opt into a private IPv4 address on a Wi-Fi, hotspot, or Ethernet interface; the app does not bind to 0.0.0.0 for this option. Restart the launcher after changing the setting. Install the Termux:API package and its matching Android companion app to read battery telemetry. Install and open Termux:Boot once to enable an optional startup script. A wake lock can reduce sleep-related suspension but does not override every Android vendor battery-management policy.
 
 ## OS detection API
 
