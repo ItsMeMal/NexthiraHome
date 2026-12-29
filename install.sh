@@ -3,8 +3,47 @@ set -Eeuo pipefail
 SOURCE_DIR="$(cd -- "$(dirname -- "$0")" && pwd -P)"
 APP_NAME="nexthira-home"
 
+is_android_runtime() {
+  if [[ -n "${ANDROID_ROOT:-}" || -n "${ANDROID_DATA:-}" || -n "${ANDROID_ART_ROOT:-}" ]]; then
+    return 0
+  fi
+  local getprop_bin sdk
+  getprop_bin="$(command -v getprop 2>/dev/null || true)"
+  if [[ -x /system/bin/getprop ]]; then getprop_bin="/system/bin/getprop"; fi
+  if [[ -n "$getprop_bin" ]]; then
+    sdk="$("$getprop_bin" ro.build.version.sdk 2>/dev/null || true)"
+    [[ "$sdk" =~ ^[0-9]+$ ]] && return 0
+  fi
+  return 1
+}
+
+resolve_termux_prefix() {
+  local candidate pkg_path
+  if [[ -n "${PREFIX:-}" && "${PREFIX}" == */com.termux/files/usr && -x "${PREFIX}/bin/pkg" ]]; then
+    printf '%s' "$PREFIX"
+    return 0
+  fi
+  pkg_path="$(command -v pkg 2>/dev/null || true)"
+  if [[ "$pkg_path" == */com.termux/files/usr/bin/pkg ]]; then
+    printf '%s' "${pkg_path%/bin/pkg}"
+    return 0
+  fi
+  for candidate in /data/data/com.termux/files/usr /data/user/0/com.termux/files/usr; do
+    if [[ -x "$candidate/bin/pkg" ]]; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
 is_termux() {
-  env | grep -q '^PREFIX=.*/com.termux/files/usr$' && command -v pkg >/dev/null 2>&1
+  local detected_prefix
+  detected_prefix="$(resolve_termux_prefix 2>/dev/null || true)"
+  [[ -n "$detected_prefix" ]] || return 1
+  PREFIX="$detected_prefix"
+  export PREFIX
+  return 0
 }
 read_os_value() {
   local key="$1"
@@ -31,6 +70,79 @@ install_application() {
   fi
   "$APP_DIR/.venv/bin/python" -m pip install --upgrade pip
   "$APP_DIR/.venv/bin/python" -m pip install --no-cache-dir -r "$APP_DIR/requirements.txt"
+}
+
+get_node_major() {
+  local version="${1:-}"
+  version="${version#v}"
+  version="${version%%.*}"
+  if [[ "$version" =~ ^[0-9]+$ ]]; then printf '%s' "$version"; else printf '0'; fi
+}
+
+node_runtime_ready() {
+  local version major
+  command -v node >/dev/null 2>&1 || return 1
+  command -v npm >/dev/null 2>&1 || return 1
+  version="$(node --version 2>/dev/null || true)"
+  major="$(get_node_major "$version")"
+  [[ "$major" -ge 20 ]]
+}
+
+NODE_RUNTIME_STATUS="Not installed"
+ensure_node_runtime() {
+  local arch
+  if node_runtime_ready; then
+    NODE_RUNTIME_STATUS="$(node --version) + npm"
+    echo "[NexthiraHome] Node.js runtime already available: $NODE_RUNTIME_STATUS."
+    return 0
+  fi
+
+  echo "[NexthiraHome] Installing Node.js 24 LTS and npm for the WhatsApp bridge..."
+  case "$PACKAGE_MANAGER" in
+    pkg)
+      pkg install -y nodejs-lts npm || true
+      ;;
+    apt-get)
+      apt-get install -y ca-certificates curl || true
+      arch="$(dpkg --print-architecture 2>/dev/null || true)"
+      if [[ "$arch" == "amd64" || "$arch" == "arm64" ]]; then
+        if command -v curl >/dev/null 2>&1 && curl -fsSL https://deb.nodesource.com/setup_24.x | bash -; then
+          apt-get install -y nodejs || true
+        else
+          apt-get install -y nodejs npm || true
+        fi
+      else
+        apt-get install -y nodejs npm || true
+      fi
+      ;;
+    dnf)
+      dnf install -y ca-certificates curl || true
+      if command -v curl >/dev/null 2>&1 && curl -fsSL https://rpm.nodesource.com/setup_24.x | bash -; then
+        dnf install -y nodejs || true
+      else
+        dnf install -y nodejs npm || true
+      fi
+      ;;
+    pacman)
+      pacman -Sy --noconfirm --needed nodejs npm || true
+      ;;
+    apk)
+      apk add --no-cache nodejs npm || true
+      ;;
+    *)
+      echo "[NexthiraHome] Node.js was not installed: unsupported package manager."
+      ;;
+  esac
+
+  if node_runtime_ready; then
+    NODE_RUNTIME_STATUS="$(node --version) + npm"
+    echo "[NexthiraHome] Node.js runtime ready: $NODE_RUNTIME_STATUS."
+  else
+    NODE_RUNTIME_STATUS="Unavailable — WhatsApp bridge disabled"
+    echo "[NexthiraHome] WARNING: Node.js 20+ and npm could not be installed."
+    echo "[NexthiraHome] The dashboard will still work, but WhatsApp requires Node.js 20+ and npm."
+  fi
+  return 0
 }
 INITIAL_ADMIN_PASSWORD=""
 INITIAL_ADMIN_PASSWORD_CREATED=0
@@ -71,6 +183,8 @@ show_install_summary() {
   printf '  Mode       : %s\n' "$install_mode"
   printf '  Dashboard  : %s\n' "$dashboard_url"
   printf '  Service    : %s\n' "$service_hint"
+  printf '  Python     : %s\n' "${PYTHON_RUNTIME_VERSION:-installed}"
+  printf '  Node.js    : %s\n' "${NODE_RUNTIME_STATUS:-not checked}"
   printf '\n'
 
   if [[ "$INITIAL_ADMIN_PASSWORD_CREATED" -eq 1 ]]; then
@@ -168,10 +282,20 @@ EOF
   chmod 0755 "$launcher"
 }
 
+if is_android_runtime && ! is_termux; then
+  echo "[NexthiraHome] Android detected, but a valid Termux package environment was not found."
+  echo "[NexthiraHome] Refusing to run the Linux installer on Android. Install/launch Termux and run this installer there."
+  exit 1
+fi
+
 if is_termux; then
   echo "[NexthiraHome] Android / Termux detected."
   pkg update -y
   pkg install -y python bash clang make git procps iproute2 inetutils termux-api
+  PACKAGE_MANAGER="pkg"
+  ensure_node_runtime
+  PYTHON_BIN="$(command -v python || true)"
+  if [[ -z "$PYTHON_BIN" ]]; then echo "[NexthiraHome] Python installation failed in Termux."; exit 1; fi
   APP_DIR="$HOME/.local/share/nexthira-home/app"
   CONFIG_DIR="$HOME/.config/nexthira-home"
   DATA_DIR="$HOME/.local/share/nexthira-home"
@@ -180,7 +304,8 @@ if is_termux; then
   NEXTHIRA_BIND_HOST="127.0.0.1"
   NEXTHIRA_BIND_PORT="8787"
   mkdir -p "$APP_DIR" "$CONFIG_DIR" "$DATA_DIR" "$LOG_DIR" "$BACKUP_DIR"
-  install_application "$(command -v python)"
+  install_application "$PYTHON_BIN"
+  PYTHON_RUNTIME_VERSION="$("$APP_DIR/.venv/bin/python" --version 2>&1 | awk '{print $2}')"
   write_termux_environment
   create_credentials
   BUILD_SHA="unknown"
@@ -205,6 +330,10 @@ if is_termux; then
   exit 0
 fi
 
+if is_android_runtime; then
+  echo "[NexthiraHome] Android runtime detected without a usable Termux context; refusing Linux installation."
+  exit 1
+fi
 if [[ "$(id -u)" -ne 0 ]]; then echo "Run this installer as root: sudo bash install.sh"; exit 1; fi
 if [[ "$(uname -s)" != "Linux" ]]; then echo "Unsupported OS: $(uname -s). Supported targets are Linux distributions and Android/Termux."; exit 1; fi
 OS_ID="$(read_os_value ID)"
@@ -220,12 +349,16 @@ case "$PACKAGE_MANAGER" in
   apt-get)
     export DEBIAN_FRONTEND=noninteractive
     apt-get update
-    apt-get install -y python3 python3-venv python3-pip python3-dev build-essential util-linux iproute2 procps systemd smartmontools
+    apt-get install -y python3 python3-venv python3-pip python3-dev build-essential util-linux iproute2 procps systemd smartmontools iputils-ping git curl ca-certificates gnupg
     ;;
-  dnf) dnf install -y python3 python3-pip python3-devel gcc gcc-c++ make util-linux iproute procps-ng systemd smartmontools ;;
-  pacman) pacman -Sy --noconfirm --needed python python-pip base-devel util-linux iproute2 procps-ng systemd smartmontools ;;
-  apk) apk add --no-cache python3 py3-pip py3-virtualenv build-base util-linux iproute2 procps openrc smartmontools ;;
+  dnf) dnf install -y python3 python3-pip python3-devel gcc gcc-c++ make util-linux iproute procps-ng systemd smartmontools iputils git curl ca-certificates ;;
+  pacman) pacman -Sy --noconfirm --needed python python-pip base-devel util-linux iproute2 procps-ng systemd smartmontools iputils git curl ca-certificates ;;
+  apk) apk add --no-cache python3 py3-pip py3-virtualenv build-base util-linux iproute2 procps openrc smartmontools iputils git curl ca-certificates ;;
 esac
+
+ensure_node_runtime
+PYTHON_BIN="$(command -v python3 || true)"
+if [[ -z "$PYTHON_BIN" ]]; then echo "[NexthiraHome] Python 3 installation failed."; exit 1; fi
 
 APP_DIR="/opt/nexthira-home"
 CONFIG_DIR="/etc/nexthira-home"
@@ -236,7 +369,8 @@ ENV_FILE="/etc/default/nexthira-home"
 NEXTHIRA_BIND_HOST="0.0.0.0"
 NEXTHIRA_BIND_PORT="8787"
 mkdir -p "$APP_DIR" "$CONFIG_DIR" "$DATA_DIR" "$LOG_DIR" "$BACKUP_DIR/system" "$BACKUP_DIR/databases" /etc/default
-install_application "$(command -v python3)"
+install_application "$PYTHON_BIN"
+PYTHON_RUNTIME_VERSION="$("$APP_DIR/.venv/bin/python" --version 2>&1 | awk '{print $2}')"
 
 cat > "$ENV_FILE" <<EOF
 NEXTHIRA_CONFIG_DIR=$CONFIG_DIR
