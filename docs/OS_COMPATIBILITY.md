@@ -76,6 +76,8 @@ After installation:
 
 Open http://127.0.0.1:8787 in the same phone. The launcher stores the process ID and application logs under the Termux home directory. It is not an Android system service and does not automatically start after a reboot. Automatic startup can be configured separately with a compatible Termux boot add-on.
 
+The Android Phone Server panel reads battery level, temperature, voltage, current, health, charging source, battery technology, and cycle count when Android exposes those fields. It inventories the hardware sensors returned by Android's SensorManager via \`termux-sensor -l\` and can request one sample from all exposed sensors via \`termux-sensor -a -n 1\`. Sampling is on demand rather than continuous. Readable kernel thermal zones are shown separately when available. Sensor support depends on model, firmware, HAL, kernel, and Android permissions; unavailable readings are not filled with estimates.
+
 The Termux file manager is intentionally confined to the Termux user's home directory. It cannot administer Android's host users, system services, block devices, or power state. Docker-in-Docker and the cPanel-style host administration features are not part of this mobile mode. The dashboard binds to localhost by default. Settings can opt into a private IPv4 address on a Wi-Fi, hotspot, or Ethernet interface; the app does not bind to 0.0.0.0 for this option. Restart the launcher after changing the setting. Install the Termux:API package and its matching Android companion app to read battery telemetry. Install and open Termux:Boot once to enable an optional startup script. A wake lock can reduce sleep-related suspension but does not override every Android vendor battery-management policy.
 
 ## OS detection API
