@@ -163,8 +163,6 @@ def read_battery_status() -> dict[str, Any]:
         "technology": str(raw.get("technology") or "—")[:40],
         "cycle_count": int(cycle) if cycle is not None and 0 <= cycle <= 100000 else None,
         "present": raw.get("present") if isinstance(raw.get("present"), bool) else None,
-        "plugged": str(raw.get("plugged") or "—")[:40],
-        "technology": str(raw.get("technology") or "—")[:40],
     }
 
 
