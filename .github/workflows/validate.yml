@@ -97,7 +97,7 @@ jobs:
           if (!worker.includes('url.pathname.startsWith("/api/")') || !worker.includes('url.pathname.startsWith("/v1/")')) throw new Error("PWA worker must bypass API and Gateway caching");
           if (!html.includes("id=\"pwa-install-btn\"") || !js.includes("beforeinstallprompt") || !js.includes("appinstalled")) throw new Error("PWA install button or prompt flow is missing");
           if (!html.includes('lang="en"') || !html.includes('id="pref-language"') || !html.includes('value="id">Bahasa Indonesia')) throw new Error("English default or Indonesian language selector is missing");
-          if (!html.includes("/assets/i18n.js?v=20261224-bilingual-fix-1") || !js.includes("NexthiraI18n")) throw new Error("Dashboard localization integration is missing");
+          if (!html.includes("/assets/i18n.js?v=20261229-android-phone-server-1") || !js.includes("NexthiraI18n")) throw new Error("Dashboard localization integration is missing");
           const locale = fs.readFileSync("web/i18n.js", "utf8");
           if (!locale.includes("prefs.language = next") || !locale.includes("new MutationObserver")) throw new Error("Language persistence or dynamic localization is missing");
           for (const route of ["build_ai_gateway_router", "/v1/models", "/v1/chat/completions", "/providers", "/gateway/keys", "/deployments/{proposal_id}/approve"]) {
