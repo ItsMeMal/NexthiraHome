@@ -26,6 +26,7 @@ from typing import Any
 import psutil
 from . import file_editor
 from . import os_compat
+from .mobile_runtime import build_mobile_router
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -819,6 +820,7 @@ from .lan_discovery import build_lan_router
 app.include_router(build_proxmox_router(require_auth, require_post_origin, json_body))
 app.include_router(build_proxmox_monitoring_router(require_auth))
 app.include_router(build_lan_router(require_auth, require_post_origin, json_body))
+app.include_router(build_mobile_router(require_auth, require_post_origin, json_body))
 register_backup_scheduler(app)
 register_monitor(app)
 register_power_monitor(app)
