@@ -1,6 +1,6 @@
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
-const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL", proxmoxMonitoring: null, proxmoxSnapshotTarget: null, fileEditor: null, aiMessages: [], aiConfig: null, aiBusy: false, aiProviders: [], aiGatewayKeys: [], aiDeployments: [], aiGatewayNewKey: "", messaging: null, messagingPollTimer: null };
+const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL", proxmoxMonitoring: null, proxmoxSnapshotTarget: null, fileEditor: null, aiMessages: [], aiConfig: null, aiBusy: false, aiProviders: [], aiGatewayKeys: [], aiDeployments: [], aiGatewayNewKey: "", messaging: null, messagingPollTimer: null, monitoringBot: null, monitoringBotPollTimer: null, aiAgentWorkspace: null };
 
 function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
 
@@ -646,6 +646,41 @@ function renderAIChat() {
   target.innerHTML = (rows.join("") || '<div class="ai-chat-empty"><strong>Asisten homelab siap membantu.</strong><span>Tanyakan Docker, Linux, Proxmox, jaringan, atau konfigurasi server.</span></div>') + proposals;
   target.scrollTop = target.scrollHeight;
 }
+
+function renderAgentWorkspace(data) {
+  if (!data) return;
+  const status = $("#ai-agent-workspace-status");
+  if (status) {
+    status.textContent = (data.status?.memories || 0) + " memories · " + (data.status?.active_skills || 0) + " active skills";
+    status.className = "pill " + ((data.status?.memories || data.status?.skills) ? "pill-ok" : "pill-muted");
+  }
+  const memories = data.memories || [], skills = data.skills || [];
+  const memoryCount = $("#ai-agent-memory-count"), skillCount = $("#ai-agent-skill-count");
+  if (memoryCount) memoryCount.textContent = String(memories.length);
+  if (skillCount) skillCount.textContent = String(skills.length);
+  const memoryList = $("#ai-agent-memory-list");
+  if (memoryList) memoryList.innerHTML = memories.map(item =>
+    '<div class="rounded-xl border p-2.5 flex items-start justify-between gap-2" style="border-color:var(--line-soft);background:var(--surface);">' +
+      '<div class="min-w-0"><p class="text-[12px] leading-relaxed break-words">' + esc(item.content) + '</p><p class="text-[10px] mt-1" style="color:var(--text-3);">' + esc(item.source || "user") + ' · ' + (item.updated_at ? new Date(item.updated_at * 1000).toLocaleString() : "") + '</p></div>' +
+      '<button type="button" class="btn btn-sm btn-danger shrink-0" data-agent-memory-delete="' + esc(item.id) + '" aria-label="Delete memory">×</button>' +
+    '</div>'
+  ).join("") || '<p class="text-[12px] py-2" style="color:var(--text-3);">No saved memories yet. Ask the agent to remember a fact or add one here.</p>';
+  const skillList = $("#ai-agent-skill-list");
+  if (skillList) skillList.innerHTML = skills.map(item =>
+    '<div class="rounded-xl border p-2.5 flex items-start justify-between gap-2" style="border-color:var(--line-soft);background:var(--surface);">' +
+      '<div class="min-w-0"><div class="flex flex-wrap items-center gap-1.5"><strong class="text-[12px]">' + esc(item.name) + '</strong><span class="pill ' + (item.enabled ? 'pill-ok' : 'pill-muted') + '">' + (item.enabled ? 'Active' : 'Disabled') + '</span></div><p class="text-[10.5px] font-mono mt-1" style="color:var(--text-3);">' + esc(item.slug) + '</p><p class="text-[11px] mt-1" style="color:var(--text-2);">' + esc(item.description || "No description") + '</p></div>' +
+      '<button type="button" class="btn btn-sm btn-danger shrink-0" data-agent-skill-delete="' + esc(item.slug) + '">Delete</button>' +
+    '</div>'
+  ).join("") || '<p class="text-[12px] py-2" style="color:var(--text-3);">No skills yet. Add reusable instructions above.</p>';
+}
+async function loadAgentWorkspace() {
+  const [status, memories, skills] = await Promise.all([
+    api("/api/ai/agent/status"), api("/api/ai/agent/memories"), api("/api/ai/agent/skills")
+  ]);
+  state.aiAgentWorkspace = {status, memories: memories.memories || [], skills: skills.skills || []};
+  renderAgentWorkspace(state.aiAgentWorkspace);
+}
+
 async function loadAIGateway() {
   const [providers, keys, deployments] = await Promise.all([
     api("/api/ai/providers"), api("/api/ai/gateway/keys"), api("/api/ai/deployments")
@@ -747,6 +782,7 @@ async function loadAI() {
   $("#ai-status").textContent = config.configured ? (config.api_key_configured ? "Provider siap · API key tersimpan" : "Provider siap · tanpa API key") : "Belum dikonfigurasi";
   $("#ai-status").className = "pill " + (config.configured ? "pill-ok" : "pill-warn");
   await loadAIGateway();
+  await loadAgentWorkspace();
   await loadMessaging();
 }
 async function saveAIConfig(event) {
@@ -1130,6 +1166,67 @@ function renderPowerMonitoring(data){
    '</div></div>';
  }).join("");
 }
+
+function renderMonitoringBot(data) {
+  if (!data) return;
+  const status = $("#monitoring-bot-status");
+  if (status) {
+    status.textContent = !data.configured ? "Not configured" : data.connected ? "Connected" : data.enabled ? "Connecting" : "Disabled";
+    status.className = "pill " + (data.connected ? "pill-ok" : data.enabled ? "pill-warn" : "pill-muted");
+  }
+  const meta = $("#monitoring-bot-meta");
+  if (meta) meta.textContent = (data.bot_username ? "@" + data.bot_username + " · " : "") +
+    (data.paired_count || 0) + " approved chats · " + (data.subscribed_count || 0) + " alert subscriptions" +
+    (data.last_update_at ? " · Last update " + new Date(data.last_update_at).toLocaleString() : "");
+  const error = $("#monitoring-bot-error");
+  if (error) { error.textContent = data.last_error || ""; error.classList.toggle("hidden", !data.last_error); }
+  const toggle = $("#monitoring-bot-toggle"), remove = $("#monitoring-bot-remove");
+  if (toggle) { toggle.disabled = !data.configured; toggle.textContent = data.enabled ? "Disable bot" : "Enable bot"; }
+  if (remove) remove.disabled = !data.configured;
+  const pairings = data.pending_pairings || [];
+  const pendingCount = $("#monitoring-bot-pending-count");
+  if (pendingCount) pendingCount.textContent = pairings.length + " pending";
+  const pairingList = $("#monitoring-bot-pairing-list");
+  if (pairingList) pairingList.innerHTML = pairings.map(item =>
+    '<div class="rounded-xl border p-3 space-y-2" style="border-color:var(--line-soft);background:var(--surface-2);">' +
+      '<div class="flex flex-wrap items-center justify-between gap-2"><strong class="text-[12px]">' + esc(item.name) + '</strong><span class="pill pill-muted">Telegram</span></div>' +
+      '<div class="text-[10.5px] font-mono break-all" style="color:var(--text-3);">' + esc(item.chat_id) + ' · Code ' + esc(item.code) + '</div>' +
+      '<div class="flex justify-end gap-2"><button type="button" class="btn btn-sm btn-danger" data-monitor-pair-reject="' + esc(item.id) + '">Reject</button><button type="button" class="btn btn-sm btn-primary" data-monitor-pair-approve="' + esc(item.id) + '">Approve</button></div>' +
+    '</div>'
+  ).join("") || '<p class="text-[12px]" style="color:var(--text-3);">No pending requests.</p>';
+  const connections = data.connections || [];
+  const connectionCount = $("#monitoring-bot-connection-count");
+  if (connectionCount) connectionCount.textContent = connections.length + " chats";
+  const connectionList = $("#monitoring-bot-connection-list");
+  if (connectionList) connectionList.innerHTML = connections.map(item =>
+    '<div class="rounded-xl border p-3 flex items-center justify-between gap-2" style="border-color:var(--line-soft);background:var(--surface-2);">' +
+      '<div class="min-w-0"><strong class="block text-[12px] truncate">' + esc(item.name) + '</strong><span class="text-[10px] font-mono break-all" style="color:var(--text-3);">' + esc(item.chat_id) + '</span></div>' +
+      '<button type="button" class="btn btn-sm btn-danger shrink-0" data-monitor-chat-remove="' + esc(item.chat_id) + '">Revoke</button>' +
+    '</div>'
+  ).join("") || '<p class="text-[12px]" style="color:var(--text-3);">No approved chats.</p>';
+}
+async function loadMonitoringBot() {
+  if (state.monitoringBotPollTimer) { clearTimeout(state.monitoringBotPollTimer); state.monitoringBotPollTimer = null; }
+  const data = await api("/api/monitoring-bot/status");
+  state.monitoringBot = data;
+  renderMonitoringBot(data);
+  if (state.page === "monitoring" && data.enabled) {
+    state.monitoringBotPollTimer = setTimeout(() => loadMonitoringBot().catch(() => {}), 5000);
+  }
+}
+async function saveMonitoringBot(event) {
+  event.preventDefault();
+  const button = $("#monitoring-bot-connect"), input = $("#monitoring-bot-token");
+  button.disabled = true;
+  try {
+    await api("/api/monitoring-bot/config", {method:"POST", body:{token:input.value.trim()}});
+    input.value = "";
+    toast("Dedicated Monitoring Bot connected.");
+    await loadMonitoringBot();
+  } catch (error) { toast(error.message, true); }
+  finally { button.disabled = false; }
+}
+
 async function loadMonitoring(){
  const [d,power]=await Promise.all([
   api("/api/monitoring?hours="+Number($("#monitor-hours").value||24)),
@@ -1140,6 +1237,7 @@ async function loadMonitoring(){
  $("#monitor-stat-grid").innerHTML=["cpu","memory","disk","temperature"].map(m=>'<div class="card card-hover p-4 sm:p-5"><div class="text-[12.5px] font-medium" style="color:var(--text-3);">'+names[m]+'</div><div class="text-[28px] font-extrabold mt-1 tabular" style="color:'+colors[m]+';">'+(last[m]==null?"—":Number(last[m]).toFixed(1)+(m==="temperature"?"°C":"%"))+'</div></div>').join("");
  const cpu=monitorPath(samples,"cpu"),mem=monitorPath(samples,"memory"),disk=monitorPath(samples,"disk");$("#monitor-chart").innerHTML='<path class="grid-line" d="M25 16H875 M25 96H875 M25 176H875"/><path class="cpu-line" d="'+cpu+'"/><path class="memory-line" d="'+mem+'"/><path class="disk-line" d="'+disk+'"/>'+(samples.length?"":'<text x="25" y="35" fill="#9aa8ca">Belum ada sampel. Monitor mencatat setiap 30 detik.</text>');
  const t=d.thresholds||{};["cpu","memory","disk","temperature"].forEach(m=>$("#threshold-"+m).value=t[m]==null?"":t[m]);const alerts=d.alerts||[];$("#monitor-alert-count").textContent=alerts.length+" CATATAN";
+ loadMonitoringBot().catch(error=>{const target=$("#monitoring-bot-error");if(target){target.textContent=error.message;target.classList.remove("hidden");}});
  $("#monitor-alert-list").innerHTML=alerts.map(a=>'<div class="p-3.5 rounded-2xl flex justify-between items-center gap-3 text-[13px]" style="background:var(--surface-2);"><div class="min-w-0"><strong class="capitalize">'+esc(a.metric)+' '+Number(a.value).toFixed(1)+(a.metric==="temperature"?" °C":"%")+' (batas '+esc(a.threshold)+')</strong><div class="text-[11.5px]" style="color:var(--text-3);">'+(a.resolved_at?"Sudah normal":"Masih aktif")+(a.acknowledged_at?" • Sudah dibaca":"")+' · '+new Date(a.ts*1000).toLocaleString()+'</div></div>'+(!a.acknowledged_at?'<button class="btn btn-sm shrink-0" data-alert-ack="'+a.id+'">Oke</button>':"")+'</div>').join("")||'<div class="text-[13px] py-4 text-center" style="color:var(--text-3);">Semua rapi, nggak ada alert aktif.</div>';
 }
 
@@ -1498,46 +1596,236 @@ function proxmoxMonitorPath(samples, key) {
     return (index ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
   }).join(" ");
 }
+function pveMonitorPercent(value) {
+  if (value == null || !Number.isFinite(Number(value))) return null;
+  return Math.max(0, Math.min(100, Number(value)));
+}
+function pveMonitorProgress(value, color) {
+  const percent = pveMonitorPercent(value);
+  if (percent == null) return '<div class="pve-resource-track"><i style="width:0"></i></div>';
+  return '<div class="pve-resource-track"><i style="--pve-percent:'+percent.toFixed(1)+'%;--pve-color:'+color+'"></i></div>';
+}
 function renderProxmoxMonitoring(data) {
-  const summary=data.summary||{},nodes=data.nodes||[],guests=data.guests||[],storages=data.storages||[];
-  const stats=[
-    ["Node online",(summary.online_nodes||0)+" / "+(summary.node_count||0),"var(--ok)"],
-    ["VM + LXC",String(summary.guest_count||0),"var(--accent-text)"],
-    ["CPU cluster",summary.cpu_percent==null?"—":Number(summary.cpu_percent).toFixed(1)+"%","var(--sky)"],
-    ["RAM cluster",summary.memory_percent==null?"—":Number(summary.memory_percent).toFixed(1)+"%","var(--ok)"]
+  const summary = data.summary || {};
+  const nodes = Array.isArray(data.nodes) ? data.nodes : [];
+  const guests = Array.isArray(data.guests) ? data.guests : [];
+  const storages = Array.isArray(data.storages) ? data.storages : [];
+  const connections = Array.isArray(data.connections) ? data.connections : [];
+  const connected = Number(summary.connected_count || 0);
+  const onlineNodes = Number(summary.online_nodes || 0);
+  const connectionErrors = connections.filter(item => item.error || item.guest_error);
+  const hasNoConnections = connections.length === 0;
+
+  const overall = $("#pve-monitor-overall-status");
+  const statusDot = $("#pve-monitor-status-dot");
+  const updated = $("#pve-monitor-updated");
+  if (overall) {
+    overall.textContent = hasNoConnections
+      ? "Belum ada koneksi Proxmox"
+      : connectionErrors.length
+        ? "Sebagian data memerlukan perhatian"
+        : connected + " dari " + connections.length + " API terhubung";
+  }
+  if (statusDot) {
+    statusDot.className = "pve-status-dot" + (hasNoConnections ? " is-loading" : connectionErrors.length ? " is-warn" : " is-online");
+  }
+  if (updated) {
+    const stamp = state.proxmoxMonitoringUpdatedAt || Date.now();
+    updated.textContent = "Diperbarui " + new Date(stamp).toLocaleTimeString("id-ID", {hour:"2-digit",minute:"2-digit"});
+  }
+
+  const connectionSummary = $("#pve-monitor-connection-status");
+  if (connectionSummary) {
+    if (hasNoConnections) {
+      connectionSummary.innerHTML = '<span class="pve-connection-muted">Tambahkan server dari Proxmox Manager untuk memulai monitoring.</span>';
+    } else if (!connectionErrors.length) {
+      connectionSummary.innerHTML = '<span class="pve-connection-ok">'+connected+' koneksi aktif</span><span>·</span><span>'+nodes.length+' node terdeteksi</span>';
+    } else {
+      connectionSummary.innerHTML = connectionErrors.map(item =>
+        '<span class="pve-connection-error" title="'+esc(item.error || item.guest_error)+'">'+esc(item.label)+': '+esc(item.error || item.guest_error)+'</span>'
+      ).join('<span>·</span>');
+    }
+  }
+
+  const timeframeLabels = {"1h":"1 jam terakhir","24h":"24 jam terakhir","7d":"7 hari terakhir","30d":"30 hari terakhir"};
+  const timeframe = data.timeframe || $("#pve-monitor-timeframe")?.value || "24h";
+  const rangeLabel = $("#pve-monitor-chart-range");
+  if (rangeLabel) rangeLabel.textContent = timeframeLabels[timeframe] || "Rentang terpilih";
+
+  const cpuCluster = pveMonitorPercent(summary.cpu_percent);
+  const memoryCluster = pveMonitorPercent(summary.memory_percent);
+  const stats = [
+    {
+      label:"Server tersambung",
+      value:connections.length ? connected + " / " + connections.length : "0",
+      note:connectionErrors.length ? connectionErrors.length + " koneksi perlu diperiksa" : "API Proxmox",
+      color:"var(--accent)"
+    },
+    {
+      label:"Node online",
+      value:onlineNodes + " / " + Number(summary.node_count || 0),
+      note:"Hypervisor terdeteksi",
+      color:"var(--ok)"
+    },
+    {
+      label:"Guest berjalan",
+      value:Number(summary.running_guests || 0) + " / " + guests.length,
+      note:"VM dan container",
+      color:"var(--sky)"
+    },
+    {
+      label:"CPU cluster",
+      value:cpuCluster == null ? "—" : cpuCluster.toFixed(1) + "%",
+      note:"Rata-rata berbobot core",
+      color:"var(--accent)",
+      progress:cpuCluster
+    },
+    {
+      label:"RAM cluster",
+      value:memoryCluster == null ? "—" : memoryCluster.toFixed(1) + "%",
+      note:summary.memory_total ? bytes(summary.memory_used) + " / " + bytes(summary.memory_total) : "Kapasitas tidak tersedia",
+      color:"#0EA5E9",
+      progress:memoryCluster
+    }
   ];
-  $("#pve-monitor-stat-grid").innerHTML=stats.map(item=>'<div class="card card-hover p-4 sm:p-5"><div class="text-[12px] font-medium" style="color:var(--text-3);">'+item[0]+'</div><div class="text-[26px] font-extrabold mt-1 tabular" style="color:'+item[2]+';">'+esc(item[1])+'</div></div>').join("");
-  const errors=(data.connections||[]).filter(item=>item.error||item.guest_error);
-  $("#pve-monitor-connection-status").innerHTML=errors.map(item=>'<div class="p-3 rounded-xl text-[12px]" style="background:var(--bad-soft);color:var(--bad);"><strong>'+esc(item.label)+'</strong>: '+esc(item.error||item.guest_error)+'</div>').join("") || '<div class="text-[12px]" style="color:var(--text-3);">Semua koneksi Proxmox berhasil dibaca.</div>';
-  $("#pve-monitor-node-list").innerHTML=nodes.map(node=>{
-    const online=node.status==="online",memory=node.memory_total?bytes(node.memory_used)+" / "+bytes(node.memory_total):"—";
-    const disk=node.disk_total?bytes(node.disk_used)+" / "+bytes(node.disk_total):"—";
-    return '<div class="p-4 border-b last:border-0" style="border-color:var(--line-soft);"><div class="flex items-center justify-between gap-3"><div class="min-w-0"><strong class="text-[14px]">'+esc(node.node)+'</strong><div class="text-[11px] mt-0.5" style="color:var(--text-3);">'+esc(node.connection_label)+' · '+esc(duration(node.uptime))+'</div></div><span class="pill '+(online?"pill-ok":"pill-bad")+'">'+(online?"Online":esc(node.status))+'</span></div><div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 mt-3 text-[11px]"><div><span style="color:var(--text-3);">CPU</span><div class="font-semibold tabular">'+(node.cpu_percent==null?"—":Number(node.cpu_percent).toFixed(1)+"%")+'</div></div><div><span style="color:var(--text-3);">RAM</span><div class="font-semibold tabular">'+(node.memory_percent==null?"—":Number(node.memory_percent).toFixed(1)+"%")+'</div><div style="color:var(--text-3);">'+esc(memory)+'</div></div><div><span style="color:var(--text-3);">Swap</span><div class="font-semibold tabular">'+(node.swap_total?bytes(node.swap_used)+" / "+bytes(node.swap_total):"—")+'</div></div><div><span style="color:var(--text-3);">Root disk</span><div class="font-semibold tabular">'+(node.disk_percent==null?"—":Number(node.disk_percent).toFixed(1)+"%")+'</div><div style="color:var(--text-3);">'+esc(disk)+'</div></div><div><span style="color:var(--text-3);">Network RX / TX</span><div class="font-semibold tabular">'+(node.history.length?bytes(node.history[node.history.length-1].net_in)+"/s / "+bytes(node.history[node.history.length-1].net_out)+"/s":"—")+'</div></div><div><span style="color:var(--text-3);">Load average</span><div class="font-semibold tabular">'+(node.load_average||[]).map(esc).join(" / ")+'</div></div></div>'+(node.status_error?'<div class="text-[11px] mt-2" style="color:var(--bad);">'+esc(node.status_error)+'</div>':"")+'</div>';
-  }).join("") || '<div class="p-5 text-[13px]" style="color:var(--text-3);">Belum ada node yang dapat dibaca. Tambahkan koneksi melalui Proxmox Manager.</div>';
-  const selector=$("#pve-monitor-node"),previous=selector.value;
-  selector.innerHTML=nodes.filter(node=>node.status==="online").map(node=>'<option value="'+esc(node.connection_id+"|"+node.node)+'">'+esc(node.connection_label+" · "+node.node)+'</option>').join("") || '<option value="">Tidak ada node online</option>';
-  if(Array.from(selector.options).some(option=>option.value===previous))selector.value=previous;
-  const selected=nodes.find(node=>node.connection_id+"|"+node.node===selector.value);
-  const history=selected?selected.history||[]:[];
-  $("#pve-monitor-node-meta").textContent=selected?(selected.cpu_cores||"—")+" CPU cores · uptime "+duration(selected.uptime)+(selected.history_error?" · "+selected.history_error:""):"Pilih node online untuk melihat grafik.";
-  const cpu=proxmoxMonitorPath(history,"cpu_percent"),memory=proxmoxMonitorPath(history,"memory_percent");
-  $("#pve-monitor-chart").innerHTML='<path class="grid-line" d="M25 16H875 M25 96H875 M25 176H875"/><path class="cpu-line" d="'+cpu+'"/><path class="memory-line" d="'+memory+'"/>'+(history.length?"":'<text x="25" y="35" fill="currentColor" opacity=".6">Data historis belum tersedia untuk node ini.</text>');
-  $("#pve-monitor-storage-count").textContent=storages.length+" storage";
-  $("#pve-monitor-storage-list").innerHTML=storages.map(storage=>{
-    const percent=storage.used_percent==null?0:Number(storage.used_percent);
-    return '<div class="p-4 border-b last:border-0" style="border-color:var(--line-soft);"><div class="flex justify-between gap-3"><div class="min-w-0"><strong class="text-[13px]">'+esc(storage.storage)+'</strong><div class="text-[11px]" style="color:var(--text-3);">'+esc(storage.connection_label)+' · '+esc(storage.node)+' · '+esc(storage.type)+(storage.shared?" · Shared":"")+'</div></div><strong class="text-[12px] tabular">'+(storage.used_percent==null?"—":percent.toFixed(1)+"%")+'</strong></div><div class="h-1.5 rounded-full mt-3 overflow-hidden" style="background:var(--surface-2);"><div class="h-full rounded-full" style="width:'+Math.max(0,Math.min(100,percent))+'%;background:var(--accent);"></div></div><div class="text-[11px] mt-1" style="color:var(--text-3);">'+bytes(storage.used)+' terpakai · '+bytes(storage.available)+' tersedia dari '+bytes(storage.total)+'</div></div>';
-  }).join("") || '<div class="p-5 text-[13px]" style="color:var(--text-3);">Tidak ada data storage.</div>';
-  $("#pve-monitor-guest-count").textContent=guests.length+" guest";
-  $("#pve-monitor-guest-list").innerHTML=guests.map(guest=>{
-    const running=guest.status==="running";
-    return '<tr><td><strong>'+esc(guest.name)+'</strong><div class="text-[10px]" style="color:var(--text-3);">'+esc(guest.connection_label)+' · '+esc(guest.node)+'</div></td><td><span class="pill '+(running?"pill-ok":"pill-muted")+'">'+esc(guest.status)+'</span></td><td>'+esc(guest.type.toUpperCase())+' · '+esc(guest.vmid)+'</td><td class="tabular">'+Number(guest.cpu_percent||0).toFixed(1)+'%</td><td class="tabular">'+(guest.memory_percent==null?"—":Number(guest.memory_percent).toFixed(1)+"%")+'<div class="text-[10px]" style="color:var(--text-3);">'+bytes(guest.memory)+' / '+bytes(guest.max_memory)+'</div></td><td class="tabular">'+(guest.disk_percent==null?"—":Number(guest.disk_percent).toFixed(1)+"%")+'</td></tr>';
-  }).join("") || '<tr><td colspan="6" class="text-center py-6" style="color:var(--text-3);">Belum ada data VM atau LXC.</td></tr>';
+  $("#pve-monitor-stat-grid").innerHTML = stats.map(item =>
+    '<article class="pve-stat-card" style="--pve-stat-color:'+item.color+';">' +
+      '<div class="pve-stat-label">'+item.label+'</div>' +
+      '<strong class="pve-stat-value">'+esc(item.value)+'</strong>' +
+      '<div class="pve-stat-note">'+esc(item.note)+'</div>' +
+      (item.progress == null ? "" : '<div class="pve-stat-meter"><span style="width:'+item.progress.toFixed(1)+'%;"></span></div>') +
+    '</article>'
+  ).join("");
+
+  const nodeCount = $("#pve-monitor-node-count");
+  if (nodeCount) nodeCount.textContent = nodes.length + " node";
+  $("#pve-monitor-node-list").innerHTML = nodes.map(node => {
+    const online = node.status === "online";
+    const history = Array.isArray(node.history) ? node.history : [];
+    const latest = history.length ? history[history.length - 1] : null;
+    const statusLabel = online ? "Online" : String(node.status || "Unknown").replace(/[-_]/g, " ");
+    const memory = node.memory_total ? bytes(node.memory_used) + " / " + bytes(node.memory_total) : "—";
+    const disk = node.disk_total ? bytes(node.disk_used) + " / " + bytes(node.disk_total) : "—";
+    const load = Array.isArray(node.load_average) && node.load_average.length
+      ? node.load_average.map(esc).join(" / ")
+      : "—";
+    const network = latest
+      ? bytes(latest.net_in) + "/s in · " + bytes(latest.net_out) + "/s out"
+      : "—";
+    const resource = (label, value, color) => {
+      const formatted = value == null || !Number.isFinite(Number(value)) ? "—" : Number(value).toFixed(1) + "%";
+      return '<div class="pve-resource"><div class="pve-resource-head"><span>'+label+'</span><strong>'+formatted+'</strong></div>'+pveMonitorProgress(value,color)+'</div>';
+    };
+    const errors = [node.status_error, node.history_error, node.storage_error].filter(Boolean);
+    return '<article class="pve-node-card">' +
+      '<div class="pve-node-top">' +
+        '<div class="pve-node-identity"><span class="pve-node-glyph"><svg class="icon"><use href="#i-server"/></svg></span><div class="min-w-0">' +
+          '<div class="pve-node-name">'+esc(node.node)+'</div>' +
+          '<div class="pve-node-origin">'+esc(node.connection_label)+' · '+esc(duration(node.uptime))+' uptime</div>' +
+        '</div></div>' +
+        '<span class="pve-node-status '+(online?"is-online":"is-offline")+'">'+esc(statusLabel)+'</span>' +
+      '</div>' +
+      '<div class="pve-node-resources">' +
+        resource("CPU",node.cpu_percent,"var(--accent)") +
+        resource("Memory",node.memory_percent,"#0EA5E9") +
+        resource("Root disk",node.disk_percent,"#F59E0B") +
+      '</div>' +
+      '<div class="pve-node-details">' +
+        '<span>Swap <b>'+(node.swap_total?esc(bytes(node.swap_used))+" / "+esc(bytes(node.swap_total)):"—")+'</b></span>' +
+        '<span>Load <b>'+load+'</b></span>' +
+        '<span>Network <b>'+network+'</b></span>' +
+        '<span>CPU cores <b>'+Number(node.cpu_cores||0)+'</b></span>' +
+      '</div>' +
+      (errors.length ? '<div class="pve-node-error">'+esc(errors.join(" · "))+'</div>' : '') +
+    '</article>';
+  }).join("") || '<div class="pve-empty-state">Belum ada node yang dapat dibaca. Tambahkan koneksi melalui Proxmox Manager.</div>';
+
+  const selector = $("#pve-monitor-node");
+  const previous = selector.value;
+  selector.innerHTML = nodes.filter(node => node.status === "online").map(node =>
+    '<option value="'+esc(node.connection_id+"|"+node.node)+'">'+esc(node.connection_label+" · "+node.node)+'</option>'
+  ).join("") || '<option value="">Tidak ada node online</option>';
+  if (Array.from(selector.options).some(option => option.value === previous)) selector.value = previous;
+  const selected = nodes.find(node => node.connection_id+"|"+node.node === selector.value);
+  const history = selected && Array.isArray(selected.history) ? selected.history : [];
+  $("#pve-monitor-node-meta").textContent = selected
+    ? (selected.cpu_cores || "—") + " CPU cores · uptime " + duration(selected.uptime) + (selected.history_error ? " · " + selected.history_error : "")
+    : "Pilih node online untuk melihat tren resource.";
+  const cpuPath = proxmoxMonitorPath(history,"cpu_percent");
+  const memoryPath = proxmoxMonitorPath(history,"memory_percent");
+  $("#pve-monitor-chart").innerHTML =
+    '<path class="grid-line" d="M25 16H875 M25 96H875 M25 176H875"/>' +
+    '<path class="cpu-line" d="'+cpuPath+'"/>' +
+    '<path class="memory-line" d="'+memoryPath+'"/>' +
+    (history.length ? "" : '<text class="pve-chart-empty" x="450" y="112" text-anchor="middle">Data historis belum tersedia untuk node ini.</text>');
+
+  $("#pve-monitor-storage-count").textContent = storages.length + " storage";
+  $("#pve-monitor-storage-list").innerHTML = storages.map(storage => {
+    const percent = pveMonitorPercent(storage.used_percent);
+    const inactive = storage.active === false || storage.enabled === false;
+    const color = percent == null ? "var(--text-3)" : percent >= 90 ? "var(--bad)" : percent >= 75 ? "var(--warn)" : "var(--ok)";
+    const label = inactive ? "Inactive" : percent == null ? "Unknown" : percent >= 90 ? "High usage" : percent >= 75 ? "Near capacity" : "Active";
+    const tone = inactive ? "is-inactive" : percent != null && percent >= 75 ? "is-warning" : "";
+    return '<article class="pve-storage-card">' +
+      '<div class="pve-storage-top"><div class="min-w-0">' +
+        '<div class="pve-storage-name">'+esc(storage.storage)+'</div>' +
+        '<div class="pve-storage-kind">'+esc(storage.connection_label)+' · '+esc(storage.node)+' · '+esc(storage.type)+(storage.shared?" · Shared":"")+'</div>' +
+      '</div><span class="pve-storage-state '+tone+'">'+label+'</span></div>' +
+      '<div class="pve-storage-top" style="align-items:baseline;margin-top:12px;"><strong class="pve-storage-percent">'+(percent == null ? "—" : percent.toFixed(1)+"%")+'</strong><span class="pve-storage-kind">'+esc(storage.content || "Storage pool")+'</span></div>' +
+      '<div class="pve-storage-track"><i style="--pve-percent:'+(percent == null ? 0 : percent)+'%;--pve-color:'+color+'"></i></div>' +
+      '<div class="pve-storage-footer"><span><b>'+esc(bytes(storage.used))+'</b> used / '+esc(bytes(storage.total))+'</span><span>'+esc(bytes(storage.available))+' free</span></div>' +
+    '</article>';
+  }).join("") || '<div class="pve-empty-state">Tidak ada storage yang tersedia dari node terhubung.</div>';
+
+  $("#pve-monitor-guest-count").textContent = guests.length + " guest";
+  $("#pve-monitor-guest-list").innerHTML = guests.map(guest => {
+    const running = guest.status === "running";
+    const type = String(guest.type || "").toLowerCase();
+    const typeLabel = type === "qemu" ? "VM" : type === "lxc" ? "LXC" : type.toUpperCase() || "GUEST";
+    const guestMetric = (value, detail, color) => {
+      const percent = pveMonitorPercent(value);
+      const label = percent == null ? "—" : percent.toFixed(1) + "%";
+      return '<div class="pve-guest-metric"><strong>'+label+'</strong>' +
+        (detail ? '<small>'+esc(detail)+'</small>' : '') +
+        (percent == null ? "" : '<div class="pve-resource-track"><i style="--pve-percent:'+percent+'%;--pve-color:'+color+'"></i></div>') +
+      '</div>';
+    };
+    const memoryDetail = guest.max_memory ? bytes(guest.memory) + " / " + bytes(guest.max_memory) : "";
+    const diskDetail = guest.max_disk ? bytes(guest.disk) + " / " + bytes(guest.max_disk) : "";
+    return '<tr>' +
+      '<td><div class="pve-guest-identity"><span class="pve-guest-glyph">'+typeLabel+'</span><div class="min-w-0"><div class="pve-guest-name">'+esc(guest.name)+'</div><div class="pve-guest-id">'+typeLabel+' · ID '+esc(guest.vmid)+'</div></div></div></td>' +
+      '<td><div class="pve-guest-origin">'+esc(guest.connection_label)+'<small>'+esc(guest.node)+'</small></div></td>' +
+      '<td><span class="pve-guest-state '+(running?"is-running":"is-stopped")+'">'+esc(guest.status || "unknown")+'</span></td>' +
+      '<td>'+guestMetric(guest.cpu_percent,null,"var(--accent)")+'</td>' +
+      '<td>'+guestMetric(guest.memory_percent,memoryDetail,"#0EA5E9")+'</td>' +
+      '<td>'+guestMetric(guest.disk_percent,diskDetail,"#F59E0B")+'</td>' +
+    '</tr>';
+  }).join("") || '<tr><td colspan="6"><div class="pve-empty-state">Belum ada VM atau LXC yang dapat ditampilkan.</div></td></tr>';
 }
 async function loadProxmoxMonitoring() {
-  const timeframe=$("#pve-monitor-timeframe").value||"24h";
-  const data=await api("/api/proxmox/monitoring?timeframe="+encodeURIComponent(timeframe));
-  state.proxmoxMonitoring=data;
-  renderProxmoxMonitoring(data);
+  const button = $("#pve-monitor-refresh");
+  const timeframe = $("#pve-monitor-timeframe").value || "24h";
+  if (button) {
+    button.disabled = true;
+    button.classList.add("is-loading");
+  }
+  try {
+    const data = await api("/api/proxmox/monitoring?timeframe=" + encodeURIComponent(timeframe));
+    state.proxmoxMonitoring = data;
+    state.proxmoxMonitoringUpdatedAt = Date.now();
+    renderProxmoxMonitoring(data);
+  } catch (error) {
+    const status = $("#pve-monitor-overall-status");
+    const dot = $("#pve-monitor-status-dot");
+    if (status) status.textContent = "Gagal memperbarui monitoring";
+    if (dot) dot.className = "pve-status-dot is-bad";
+    throw error;
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.classList.remove("is-loading");
+    }
+  }
 }
 
 async function loadLanNetworks(){
@@ -2124,6 +2412,80 @@ document.addEventListener("keydown",event=>{
   if($("#file-editor-modal")&&!$("#file-editor-modal").classList.contains("hidden")&&(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="s"){event.preventDefault();saveFileEditor();}
   if(event.key==="Escape"&&state.fileEditor)closeFileEditor();
 });
+
+$("#ai-agent-memory-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const input=$("#ai-agent-memory-input"), button=event.currentTarget.querySelector('button[type="submit"]');
+  button.disabled=true;
+  try {
+    await api("/api/ai/agent/memories",{method:"POST",body:{content:input.value.trim()}});
+    input.value=""; await loadAgentWorkspace(); toast("Memory saved.");
+  } catch(error) { toast(error.message,true); }
+  finally { button.disabled=false; }
+});
+$("#ai-agent-memory-list").addEventListener("click", async event => {
+  const button=event.target.closest("[data-agent-memory-delete]"); if(!button)return;
+  if(!await dialogConfirm("Delete this persistent memory?"))return;
+  button.disabled=true;
+  try { await api("/api/ai/agent/memories/"+encodeURIComponent(button.dataset.agentMemoryDelete),{method:"DELETE",body:{}}); await loadAgentWorkspace(); toast("Memory deleted."); }
+  catch(error) { button.disabled=false; toast(error.message,true); }
+});
+$("#ai-agent-skill-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button=event.currentTarget.querySelector('button[type="submit"]'); button.disabled=true;
+  try {
+    await api("/api/ai/agent/skills",{method:"POST",body:{
+      slug:$("#ai-agent-skill-slug").value.trim(),name:$("#ai-agent-skill-name").value.trim(),
+      description:$("#ai-agent-skill-description").value.trim(),instructions:$("#ai-agent-skill-instructions").value
+    }});
+    event.currentTarget.reset(); await loadAgentWorkspace(); toast("Agent skill saved.");
+  } catch(error) { toast(error.message,true); }
+  finally { button.disabled=false; }
+});
+$("#ai-agent-skill-list").addEventListener("click", async event => {
+  const button=event.target.closest("[data-agent-skill-delete]"); if(!button)return;
+  if(!await dialogConfirm("Delete skill "+button.dataset.agentSkillDelete+"?"))return;
+  button.disabled=true;
+  try { await api("/api/ai/agent/skills/"+encodeURIComponent(button.dataset.agentSkillDelete),{method:"DELETE",body:{}}); await loadAgentWorkspace(); toast("Skill deleted."); }
+  catch(error) { button.disabled=false; toast(error.message,true); }
+});
+$("#monitoring-bot-form").addEventListener("submit", saveMonitoringBot);
+$("#monitoring-bot-toggle").addEventListener("click", async () => {
+  const button=$("#monitoring-bot-toggle"); if(!state.monitoringBot?.configured)return;
+  button.disabled=true;
+  try {
+    const enabled=!state.monitoringBot.enabled;
+    await api("/api/monitoring-bot/enabled",{method:"POST",body:{enabled}});
+    toast(enabled?"Monitoring Bot enabled.":"Monitoring Bot disabled.");
+    await loadMonitoringBot();
+  } catch(error) { toast(error.message,true); }
+  finally { button.disabled=false; }
+});
+$("#monitoring-bot-remove").addEventListener("click", async () => {
+  if(!await dialogConfirm("Remove the dedicated Monitoring Bot token and revoke all its paired chats?"))return;
+  try { await api("/api/monitoring-bot/config",{method:"DELETE",body:{}}); toast("Monitoring Bot token removed."); await loadMonitoringBot(); }
+  catch(error) { toast(error.message,true); }
+});
+$("#monitoring-bot-pairing-list").addEventListener("click", async event => {
+  const approve=event.target.closest("[data-monitor-pair-approve]");
+  const reject=event.target.closest("[data-monitor-pair-reject]");
+  const target=approve||reject; if(!target)return;
+  target.disabled=true;
+  const id=approve?approve.dataset.monitorPairApprove:reject.dataset.monitorPairReject;
+  try {
+    await api("/api/monitoring-bot/pairings/"+encodeURIComponent(id)+(approve?"/approve":"/reject"),{method:"POST",body:{}});
+    toast(approve?"Monitoring chat approved.":"Pairing request rejected.");
+    await loadMonitoringBot();
+  } catch(error) { target.disabled=false; toast(error.message,true); }
+});
+$("#monitoring-bot-connection-list").addEventListener("click", async event => {
+  const button=event.target.closest("[data-monitor-chat-remove]"); if(!button)return;
+  if(!await dialogConfirm("Revoke this Monitoring Bot chat?"))return;
+  button.disabled=true;
+  try { await api("/api/monitoring-bot/connections/"+encodeURIComponent(button.dataset.monitorChatRemove),{method:"DELETE",body:{}}); await loadMonitoringBot(); toast("Chat access revoked."); }
+  catch(error) { button.disabled=false; toast(error.message,true); }
+});
+
 $("#ai-config-form").addEventListener("submit",saveAIConfig);
 $("#ai-chat-form").addEventListener("submit",sendAIMessage);
 $("#ai-chat-input").addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();sendAIMessage();}});

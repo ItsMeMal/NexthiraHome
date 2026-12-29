@@ -22,8 +22,10 @@ A custom, lightweight homelab control panel for Armbian devices such as the HG68
 - Curated App Store for selected ARM64/AMD64 container apps, with install, lifecycle controls, logs, and persistent app data
 - In-browser UTF-8 text editor (up to 1 MB), with syntax highlighting where editor assets are available and automatic backups before saving
 - Installable Progressive Web App (PWA) shell for supported browsers; offline cache is limited to static UI assets and never caches API responses
-- OpenAI-compatible multi-provider AI Gateway with provider fallback, separately managed client API keys, and a deployment assistant for approval-gated App Store installs
-- Messaging Gateway for Telegram Bot API long polling and WhatsApp Web through Baileys (no Meta Cloud API), with per-chat sessions, dashboard pairing approval, and persistent allowlists
+- OpenAI-compatible multi-provider AI Gateway with provider fallback and separately managed client API keys
+- NexthiraHome AI Agent with persistent memory, reusable text skills, read-only host/service/app inspection tools, and approval-gated App Store install proposals
+- AI Agent Messaging Gateway for Telegram Bot API long polling and WhatsApp Web through Baileys (no Meta Cloud API), with independent per-chat sessions and dashboard pairing approval
+- Standalone Telegram Monitoring Bot with its own token, chat approvals, inline keyboard menu, formatted reports, and alert/recovery notifications
 
 ## OS-aware installation
 
@@ -77,13 +79,19 @@ On Linux, the host backend runs as root because some dashboard controls administ
 
 ## Monitoring Bot
 
-The Messaging Gateway includes a read-only monitoring bot for approved private Telegram and WhatsApp chats. Use `/help` to list commands. It reports CPU, RAM, disk, temperature, uptime, network interfaces, supported service status, monitoring alerts, and (on Android/Termux) battery and one-shot hardware sensor readings. Ordinary messages still go to the configured AI assistant.
+NexthiraHome has a **standalone Telegram Monitoring Bot** with its own BotFather token, configuration file, pairing approvals, and alert subscriptions. It is separate from the AI Agent's Telegram/WhatsApp Messaging Gateway. Create a dedicated Telegram bot and configure it from **Monitoring → NexthiraHome Monitoring Bot**; do not reuse the AI Agent bot token.
 
-Use `/subscribe` in an approved chat to receive existing CPU, memory, disk, and temperature threshold alerts and recovery notices. Use `/unsubscribe` to stop notifications. Delivery is deduplicated per chat and checked by a background worker; only explicitly subscribed, still-approved chats receive alerts. Android sensor scans are on-demand and rate-limited. The bot does not offer arbitrary shell execution, file browsing, credential access, or device power/service controls.
+The Telegram bot uses an inline keyboard menu and formatted reports for server overview, CPU, RAM, disk, temperature, Android battery and one-shot sensors, network interfaces, services, alerts, and uptime. It supports /menu, /status, /cpu, /ram, /disk, /temperature, /battery, /sensors, /network, /services, /alerts, and /uptime. /subscribe and /unsubscribe control alert/recovery notifications. Only approved private chats receive telemetry. The bot is read-only and cannot execute shell commands, browse files, read credentials, or control host services/power.
 
-Battery/service failure alerts, configurable quiet hours, daily digests, and chat-managed threshold editing are not part of this MVP yet.
+The first standalone release delivers existing CPU, memory, disk, and temperature threshold transitions plus recovery notices. Battery/service failure alerts, host-unreachable alerts, configurable quiet hours, daily digests, and chat-managed thresholds remain later work.
 
-See [docs/ANDROID_MONITORING_BOT_PLAN.md](docs/ANDROID_MONITORING_BOT_PLAN.md) for the implementation status and remaining phases.
+See [docs/ANDROID_MONITORING_BOT_PLAN.md](docs/ANDROID_MONITORING_BOT_PLAN.md) for supported behavior and remaining phases.
+
+## AI Agent Workspace
+
+The NexthiraHome AI Agent runs independently from the AI Gateway API. It uses the configured AI providers, but has its own persistent memory and text-based skills workspace. Memory and skills are stored in a local SQLite database with restricted permissions. The agent can explicitly remember/search/forget facts and list/read/create text skills when asked. Credential-like content is rejected from memory. Skills are prompt instructions only; they are not executable code.
+
+The current tool surface includes curated App Store discovery and approval-gated installation proposals. Installation still requires a dashboard approval. The agent does not have unrestricted shell access or arbitrary server-file editing. Its Telegram/WhatsApp interface is configured under **AI Assistant → Messaging Gateway**; this is the AI Agent's chat channel, not the standalone Monitoring Bot.
 
 ## Service management
 
@@ -192,12 +200,12 @@ A reading is not guaranteed to represent whole-system wall power. A CPU/SoC ener
 The System page compares the installed source commit (recorded by `install.sh`) with the latest commit on the repository's `main` branch. When an update is available, the dashboard shows the update command. It does not pull code or restart services automatically.
 
 
-## AI Messaging Gateway
+## AI Agent Messaging Channels
 
-The AI page can connect Telegram and WhatsApp to the configured NexthiraHome AI provider. Telegram uses Bot API long polling, so the host does not need a public webhook endpoint. Create a bot with BotFather and enter its token in **AI Assistant → Messaging Gateway**.
+The AI Agent can be reached through Telegram and WhatsApp using **AI Assistant → Messaging Gateway**. Telegram uses Bot API long polling, so the host does not need a public webhook endpoint. Use a Telegram bot token dedicated to the AI Agent; keep it different from the standalone Monitoring Bot token.
 
 WhatsApp uses Baileys to link an existing WhatsApp account through **Linked devices**. It does not use the Meta Cloud API. The WhatsApp adapter requires Node.js 20 or later and npm; install those with the host OS package manager, then use **Install bridge dependencies** in the dashboard. The bridge pins Baileys 7.3.1.
 
-New chats are untrusted until approved from the dashboard. Only approved one-to-one chats can reach the AI. Sessions are stored separately per chat with restrictive file permissions. The /reset command clears one chat's history. Bot-generated App Store install proposals are not executed automatically; they must still be approved from the NexthiraHome dashboard.
+New chats are untrusted until approved from the dashboard. Only approved one-to-one chats can reach the AI Agent. Sessions are stored separately per chat with restrictive file permissions. The /reset command clears one chat's history. Agent memory and skills are maintained in the separate Agent Workspace.
 
 WhatsApp Web automation through Baileys is unofficial and may be affected by protocol changes or WhatsApp account restrictions. Use only an account you control and do not use the integration for unsolicited or bulk messaging. Groups and media/voice messages are not processed in this initial version.

@@ -1,8 +1,9 @@
+import asyncio
 import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi import HTTPException
 
@@ -74,36 +75,31 @@ class MessagingTests(unittest.TestCase):
         self.assertEqual(data["allowed_chats"], [])
         self.assertNotIn("telegram:1003", data["sessions"])
 
-    def test_monitoring_subscription_is_scoped_to_the_current_chat(self):
-        messaging._write_config({
-            "monitoring_subscriptions": [
-                {"platform": "telegram", "chat_id": "1001", "user_id": "1001", "enabled": True}
-            ]
-        })
-        messaging._set_monitoring_subscription("whatsapp", "628123@s.whatsapp.net", "628123@s.whatsapp.net", True)
-        data = json.loads(self.config_path.read_text(encoding="utf-8"))
-        self.assertEqual(len(data["monitoring_subscriptions"]), 2)
-
-        messaging._set_monitoring_subscription("whatsapp", "628123@s.whatsapp.net", "628123@s.whatsapp.net", False)
-        data = json.loads(self.config_path.read_text(encoding="utf-8"))
-        self.assertEqual(
-            data["monitoring_subscriptions"],
-            [{"platform": "telegram", "chat_id": "1001", "user_id": "1001", "enabled": True}],
-        )
-
-    def test_removing_connection_also_removes_monitoring_subscription(self):
+    def test_monitoring_commands_are_not_intercepted_by_ai_messaging_gateway(self):
         messaging._write_config({
             "allowed_chats": [{
-                "platform": "telegram", "chat_id": "1003", "user_id": "1003",
+                "platform": "telegram", "chat_id": "1004", "user_id": "1004",
                 "name": "User", "approved_at": "now",
-            }],
-            "monitoring_subscriptions": [{
-                "platform": "telegram", "chat_id": "1003", "user_id": "1003", "enabled": True
-            }],
+            }]
         })
-        messaging._remove_connection("telegram", "1003")
-        data = json.loads(self.config_path.read_text(encoding="utf-8"))
-        self.assertEqual(data["monitoring_subscriptions"], [])
+        with patch.object(messaging, "_send_channel", new_callable=AsyncMock) as send, \
+             patch.object(messaging, "_agent_reply", new_callable=AsyncMock) as agent:
+            asyncio.run(messaging._handle_incoming("telegram", "1004", "1004", "User", "/status"))
+        send.assert_awaited_once()
+        self.assertIn("Unknown AI Agent command", send.await_args.args[2])
+        agent.assert_not_awaited()
+
+    def test_ai_agent_welcome_is_not_a_monitoring_menu(self):
+        messaging._write_config({
+            "allowed_chats": [{
+                "platform": "telegram", "chat_id": "1005", "user_id": "1005",
+                "name": "User", "approved_at": "now",
+            }]
+        })
+        with patch.object(messaging, "_send_channel", new_callable=AsyncMock) as send:
+            asyncio.run(messaging._handle_incoming("telegram", "1005", "1005", "User", "/start"))
+        self.assertIn("NexthiraHome AI Agent is ready", send.await_args.args[2])
+        self.assertNotIn("CPU", send.await_args.args[2])
 
     def test_node_major_parser(self):
         self.assertEqual(messaging._node_major("v22.12.0"), 22)

@@ -44,11 +44,12 @@ jobs:
           if (/id="login-view" class="[^"]*\bhidden\b/.test(html)) throw new Error("Login fallback must be visible before JavaScript starts");
           if (/id="toggle-password"[^>]*class="[^"]*\blogin-submit\b/.test(html)) throw new Error("Password toggle must not use the submit loading class");
           if (!/type="submit"[^>]*login-submit/.test(html)) throw new Error("Login submit loading class is missing");
-          if (!html.includes("/assets/app.js?v=20261229-android-sensors-1")) throw new Error("Android server frontend asset version is missing");
-          if (!html.includes("/assets/i18n.js?v=20261229-android-sensors-1")) throw new Error("Android server localization asset version is missing");
+          if (!html.includes("/assets/app.js?v=20261230-proxmox-1")) throw new Error("Android server frontend asset version is missing");
+          if (!html.includes("/assets/i18n.js?v=20261230-proxmox-1")) throw new Error("Android server localization asset version is missing");
           if (!html.includes("nexthira-auth-visibility-guard")) throw new Error("Login visibility fallback is missing");
           if (html.includes("/assets/app.css")) throw new Error("Legacy shell stylesheet must not be loaded");
           if (!html.includes("/assets/feature-components.css?v=20261222-file-editor-ai-1")) throw new Error("Feature component stylesheet is missing");
+          if (!html.includes("/assets/proxmox-monitoring.css?v=20261230-proxmox-1") || !fs.existsSync("web/proxmox-monitoring.css")) throw new Error("Proxmox monitoring stylesheet is missing");
           if (!html.includes('class="desktop-navbar items-center')) throw new Error("Desktop navigation hook is missing");
           if (!html.includes('class="mobile-dock fixed')) throw new Error("Mobile navigation hook is missing");
           if (!html.includes(".desktop-navbar") || !html.includes("display: flex !important")) throw new Error("Desktop navigation visibility rule is missing");
@@ -93,17 +94,40 @@ jobs:
           if (!manifest.icons.some(icon => icon.sizes === "192x192" && icon.src === "/assets/app-icon-192.png")) throw new Error("PWA 192px icon is missing from the manifest");
           if (!manifest.icons.some(icon => icon.sizes === "512x512" && icon.src === "/assets/app-icon-512.svg")) throw new Error("PWA 512px icon is missing from the manifest");
           const worker = fs.readFileSync("web/service-worker.js", "utf8");
-          if (!worker.includes("nexthira-shell-v8") || !worker.includes("app.js?v=20261229-android-sensors-1") || !worker.includes("i18n.js?v=20261229-android-sensors-1") || !worker.includes("app-icon-512.svg")) throw new Error("PWA cache must use the current dashboard asset version and icon");
+          if (!worker.includes("nexthira-shell-v10") || !worker.includes("app.js?v=20261230-proxmox-1") || !worker.includes("i18n.js?v=20261230-proxmox-1") || !worker.includes("app-icon-512.svg")) throw new Error("PWA cache must use the current dashboard asset version and icon");
           if (!worker.includes('url.pathname.startsWith("/api/")') || !worker.includes('url.pathname.startsWith("/v1/")')) throw new Error("PWA worker must bypass API and Gateway caching");
           if (!html.includes("id=\"pwa-install-btn\"") || !js.includes("beforeinstallprompt") || !js.includes("appinstalled")) throw new Error("PWA install button or prompt flow is missing");
           if (!html.includes('lang="en"') || !html.includes('id="pref-language"') || !html.includes('value="id">Bahasa Indonesia')) throw new Error("English default or Indonesian language selector is missing");
-          if (!html.includes("/assets/i18n.js?v=20261229-android-sensors-1") || !js.includes("NexthiraI18n")) throw new Error("Dashboard localization integration is missing");
+          if (!html.includes("/assets/i18n.js?v=20261230-proxmox-1") || !js.includes("NexthiraI18n")) throw new Error("Dashboard localization integration is missing");
           const locale = fs.readFileSync("web/i18n.js", "utf8");
           if (!locale.includes("prefs.language = next") || !locale.includes("new MutationObserver")) throw new Error("Language persistence or dynamic localization is missing");
           for (const route of ["build_ai_gateway_router", "/v1/models", "/v1/chat/completions", "/providers", "/gateway/keys", "/deployments/{proposal_id}/approve"]) {
             if (!ai.includes(route) && !fs.readFileSync("nexthira_home/server.py", "utf8").includes(route)) throw new Error("AI Gateway route " + route + " is missing");
           }
           const messaging = fs.readFileSync("nexthira_home/messaging.py", "utf8");
+          const monitorBot = fs.readFileSync("nexthira_home/monitoring_bot_service.py", "utf8");
+          const agentRuntime = fs.readFileSync("nexthira_home/agent_runtime.py", "utf8");
+          const server = fs.readFileSync("nexthira_home/server.py", "utf8");
+          for (const route of ["/api/monitoring-bot", "register_monitoring_bot", "inline_keyboard", "callback_query", "pending_alert_deliveries"]) {
+            if (!monitorBot.includes(route) && !server.includes(route)) throw new Error("Standalone Monitoring Bot component " + route + " is missing");
+          }
+          for (const helper of ["remember_fact", "search_memories", "forget_memory", "save_skill", "build_context"]) {
+            if (!agentRuntime.includes(helper)) throw new Error("Persistent Agent workspace helper " + helper + " is missing");
+          }
+          for (const route of ['/agent/status', '/agent/memories', '/agent/skills']) {
+            if (!ai.includes(route)) throw new Error("AI Agent workspace route " + route + " is missing");
+          }
+          for (const id of ["monitoring-bot-card", "monitoring-bot-form", "monitoring-bot-pairing-list", "ai-agent-workspace", "ai-agent-memory-form", "ai-agent-skill-form"]) {
+            if (!html.includes('id="' + id + '"')) throw new Error("Monitoring Bot or AI Agent UI " + id + " is missing");
+          }
+          if (!js.includes('api("/api/monitoring-bot/status")') || !js.includes('api("/api/ai/agent/memories")') || !js.includes('api("/api/ai/agent/skills")')) throw new Error("Monitoring Bot or AI Agent dashboard actions are missing");
+          if (messaging.includes("monitoring_bot") || messaging.includes("monitoring_subscriptions") || messaging.includes("_monitoring_alert_loop")) {
+            throw new Error("Monitoring Bot must not share the AI Agent Messaging Gateway runtime.");
+          }
+          const agentTests = fs.readFileSync("tests/test_agent_runtime.py", "utf8");
+          const botTests = fs.readFileSync("tests/test_monitoring_bot_service.py", "utf8");
+          if (!agentTests.includes("test_memory_is_persistent_searchable_and_deduplicated") || !agentTests.includes("test_skill_upsert_and_delete_are_text_only")) throw new Error("AI Agent persistence tests are missing");
+          if (!botTests.includes("test_pairing_is_separate_and_requires_dashboard_approval") || !botTests.includes("test_approved_chat_gets_formatted_status_and_inline_menu")) throw new Error("Standalone Monitoring Bot behavior tests are missing");
           for (const route of ["/telegram/connect", "/whatsapp/install", "/whatsapp/start", "/pairings/{pairing_id}/approve", "/connections/{platform}/{chat_id}"]) {
             if (!messaging.includes(route)) throw new Error("Messaging Gateway route " + route + " is missing");
           }
