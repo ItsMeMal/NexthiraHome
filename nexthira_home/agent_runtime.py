@@ -16,6 +16,8 @@ MAX_SKILLS = 100
 MAX_SKILL_INSTRUCTIONS = 12000
 _SECRET_PATTERNS = (
     re.compile(r"(?i)\b(api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|passwd|secret|private[_ -]?key)\s*[:=]"),
+    re.compile(r"(?i)-----BEGIN (?:OPENSSH |RSA |EC |DSA )?PRIVATE KEY-----"),
+    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~-]{16,}\b"),
     re.compile(r"\b\d{5,15}:[A-Za-z0-9_-]{20,}\b"),
     re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),
 )
