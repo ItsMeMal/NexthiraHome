@@ -277,6 +277,7 @@
     ["Tolak","Reject"],
     ["Setujui","Approve"],
     ["Cabut","Revoke"],
+    ["Aktifkan bot","Enable bot"],
     ["Bot Telegram khusus untuk status server dan notifikasi alert. Konfigurasinya terpisah dari AI Agent.","A dedicated Telegram bot for server status and alert notifications. Its configuration is separate from the AI Agent."],
     ["Token belum disimpan.","No token saved."],
     ["Nonaktifkan bot","Disable bot"],
