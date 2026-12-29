@@ -25,6 +25,7 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" href="/assets/app-icon-192.png" />
   <link rel="stylesheet" href="/assets/feature-components.css?v=20261222-file-editor-ai-1">
+  <link rel="stylesheet" href="/assets/proxmox-monitoring.css?v=20261230-proxmox-1">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css">
@@ -1601,44 +1602,118 @@
       </section>
 
       <!-- ================= PROXMOX MONITORING ================= -->
-      <section class="page-view space-y-5" id="page-proxmox-monitoring">
-        <div class="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 class="text-[26px] font-extrabold tracking-tight">Monitoring Proxmox</h1>
-            <p class="text-[13.5px] mt-0.5" style="color:var(--text-2);">Kondisi node, VM/LXC, storage, dan riwayat resource dari Proxmox API</p>
+      <section class="page-view pve-monitor-page space-y-5" id="page-proxmox-monitoring">
+        <header class="pve-monitor-heading">
+          <div class="pve-heading-copy">
+            <div class="pve-eyebrow"><span class="pve-live-indicator"></span> INFRASTRUCTURE <span>/</span> PROXMOX</div>
+            <h1>Proxmox Monitor</h1>
+            <p>Gambaran kesehatan cluster, kapasitas node, storage, dan workload virtual.</p>
           </div>
-          <div class="flex items-center gap-2">
-            <select id="pve-monitor-timeframe" class="sel !w-auto !py-1.5 !rounded-full">
-              <option value="1h">1 jam</option><option value="24h" selected>24 jam</option>
-              <option value="7d">7 hari</option><option value="30d">30 hari</option>
-            </select>
-            <button type="button" id="pve-monitor-refresh" class="btn btn-sm !p-2" aria-label="Segarkan monitoring Proxmox"><svg class="icon !w-4 !h-4"><use href="#i-refresh"/></svg></button>
+          <div class="pve-toolbar">
+            <label class="pve-timeframe">
+              <span>Rentang waktu</span>
+              <select id="pve-monitor-timeframe" class="sel">
+                <option value="1h">1 jam</option>
+                <option value="24h" selected>24 jam</option>
+                <option value="7d">7 hari</option>
+                <option value="30d">30 hari</option>
+              </select>
+            </label>
+            <button type="button" id="pve-monitor-refresh" class="btn btn-primary pve-refresh-button">
+              <svg class="icon !w-4 !h-4"><use href="#i-refresh"/></svg>
+              <span>Segarkan</span>
+            </button>
           </div>
-        </div>
-        <div id="pve-monitor-connection-status" class="space-y-2 text-[12px]"></div>
-        <div id="pve-monitor-stat-grid" class="grid grid-cols-2 xl:grid-cols-4 gap-3.5"></div>
-        <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          <div class="card overflow-hidden">
-            <div class="px-5 py-4 border-b" style="border-color:var(--line-soft);"><h2 class="font-bold text-[16px]">Node Proxmox</h2><p class="text-[12px]" style="color:var(--text-3);">CPU, RAM, root disk, load average, dan uptime</p></div>
-            <div id="pve-monitor-node-list" class="divide-y" style="border-color:var(--line-soft);"><div class="p-5 text-[13px]" style="color:var(--text-3);">Memuat node Proxmox…</div></div>
+        </header>
+
+        <section class="pve-statusbar" aria-live="polite">
+          <div class="pve-status-main">
+            <span id="pve-monitor-status-dot" class="pve-status-dot is-loading"></span>
+            <strong id="pve-monitor-overall-status">Mengambil status cluster…</strong>
+            <span class="pve-status-separator"></span>
+            <span id="pve-monitor-updated">Belum diperbarui</span>
           </div>
-          <div class="card p-5 sm:p-6 space-y-3">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <div><h2 class="font-bold text-[16px]">Riwayat node</h2><p id="pve-monitor-node-meta" class="text-[12px] mt-0.5" style="color:var(--text-3);">Pilih node untuk melihat grafik.</p></div>
-              <select id="pve-monitor-node" class="sel !w-auto max-w-full !py-1.5 !rounded-full"><option value="">Tidak ada node online</option></select>
+          <div id="pve-monitor-connection-status" class="pve-connection-summary">
+            <span class="pve-connection-muted">Menunggu data koneksi Proxmox.</span>
+          </div>
+        </section>
+
+        <section id="pve-monitor-stat-grid" class="pve-stat-grid" aria-label="Ringkasan cluster"></section>
+
+        <div class="pve-monitor-main-grid">
+          <section class="pve-panel pve-node-panel">
+            <div class="pve-panel-heading">
+              <div>
+                <div class="pve-section-kicker">COMPUTE</div>
+                <h2>Node cluster</h2>
+                <p>Resource dan kesehatan setiap hypervisor.</p>
+              </div>
+              <span id="pve-monitor-node-count" class="pve-section-count">0 node</span>
             </div>
-            <div class="flex items-center gap-4 text-[12px]" style="color:var(--text-2);"><span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full" style="background:var(--accent)"></i>CPU</span><span class="flex items-center gap-1.5"><i class="w-2.5 h-2.5 rounded-full bg-[#0EA5E9]"></i>RAM</span></div>
-            <svg id="pve-monitor-chart" viewBox="0 0 900 220" class="w-full h-auto block"></svg>
+            <div id="pve-monitor-node-list" class="pve-node-list">
+              <div class="pve-empty-state">Memuat node Proxmox…</div>
+            </div>
+          </section>
+
+          <section class="pve-panel pve-history-panel">
+            <div class="pve-panel-heading pve-history-heading">
+              <div>
+                <div class="pve-section-kicker">PERFORMANCE</div>
+                <h2>Riwayat resource</h2>
+                <p id="pve-monitor-node-meta">Pilih node untuk melihat tren CPU dan RAM.</p>
+              </div>
+              <label class="pve-node-picker">
+                <span>Node</span>
+                <select id="pve-monitor-node" class="sel !w-auto max-w-full">
+                  <option value="">Tidak ada node online</option>
+                </select>
+              </label>
+            </div>
+            <div class="pve-chart-legend">
+              <span><i class="pve-legend-dot pve-legend-cpu"></i>CPU</span>
+              <span><i class="pve-legend-dot pve-legend-memory"></i>RAM</span>
+              <span class="pve-chart-range" id="pve-monitor-chart-range">24 jam terakhir</span>
+            </div>
+            <div class="pve-chart-wrap">
+              <div class="pve-chart-axis" aria-hidden="true"><span>100%</span><span>50%</span><span>0%</span></div>
+              <svg id="pve-monitor-chart" viewBox="0 0 900 220" role="img" aria-label="Grafik historis CPU dan RAM node Proxmox"></svg>
+            </div>
+            <div class="pve-chart-footnote">Data historis disediakan oleh Proxmox RRD.</div>
+          </section>
+        </div>
+
+        <section class="pve-panel pve-storage-panel">
+          <div class="pve-panel-heading">
+            <div>
+              <div class="pve-section-kicker">CAPACITY</div>
+              <h2>Storage</h2>
+              <p>Penggunaan kapasitas pada setiap node dan storage pool.</p>
+            </div>
+            <span id="pve-monitor-storage-count" class="pve-section-count">0 storage</span>
           </div>
-        </div>
-        <div class="card overflow-hidden">
-          <div class="px-5 py-4 border-b flex items-center justify-between gap-3" style="border-color:var(--line-soft);"><div><h2 class="font-bold text-[16px]">Storage Proxmox</h2><p class="text-[12px]" style="color:var(--text-3);">Kapasitas dan ruang tersedia per node</p></div><span id="pve-monitor-storage-count" class="pill pill-muted">0 storage</span></div>
-          <div id="pve-monitor-storage-list" class="divide-y" style="border-color:var(--line-soft);"><div class="p-5 text-[13px]" style="color:var(--text-3);">Memuat storage…</div></div>
-        </div>
-        <div class="card overflow-hidden">
-          <div class="px-5 py-4 border-b flex items-center justify-between gap-3" style="border-color:var(--line-soft);"><div><h2 class="font-bold text-[16px]">VM & LXC</h2><p class="text-[12px]" style="color:var(--text-3);">Pemakaian resource saat ini dari seluruh koneksi Proxmox</p></div><span id="pve-monitor-guest-count" class="pill pill-muted">0 guest</span></div>
-          <div class="overflow-x-auto"><table class="nice-table min-w-[760px]"><thead><tr><th>Guest</th><th>Status</th><th>Jenis / ID</th><th>CPU</th><th>RAM</th><th>Disk</th></tr></thead><tbody id="pve-monitor-guest-list"><tr><td colspan="6" class="text-center py-6" style="color:var(--text-3);">Memuat VM dan LXC…</td></tr></tbody></table></div>
-        </div>
+          <div id="pve-monitor-storage-list" class="pve-storage-grid">
+            <div class="pve-empty-state">Memuat storage…</div>
+          </div>
+        </section>
+
+        <section class="pve-panel pve-guest-panel">
+          <div class="pve-panel-heading">
+            <div>
+              <div class="pve-section-kicker">WORKLOAD</div>
+              <h2>Virtual machines & containers</h2>
+              <p>Penggunaan resource guest dari seluruh koneksi Proxmox.</p>
+            </div>
+            <span id="pve-monitor-guest-count" class="pve-section-count">0 guest</span>
+          </div>
+          <div class="pve-guest-table-wrap">
+            <table class="pve-guest-table">
+              <thead><tr><th>Guest</th><th>Node / server</th><th>Status</th><th>CPU</th><th>Memory</th><th>Disk</th></tr></thead>
+              <tbody id="pve-monitor-guest-list">
+                <tr><td colspan="6"><div class="pve-empty-state">Memuat VM dan LXC…</div></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
       </section>
 
       <!-- ================= LAN DEVICE DISCOVERY ================= -->
@@ -2352,8 +2427,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/markdown/markdown.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/searchcursor.min.js"></script>
-  <script src="/assets/i18n.js?v=20261229-monitor-agent-1"></script>
-  <script src="/assets/app.js?v=20261229-monitor-agent-1"></script>
+  <script src="/assets/i18n.js?v=20261230-proxmox-1"></script>
+  <script src="/assets/app.js?v=20261230-proxmox-1"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
