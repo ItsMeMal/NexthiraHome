@@ -1,4 +1,4 @@
-const CACHE_NAME = "nexthira-shell-v10";
+const CACHE_NAME = "nexthira-shell-v11";
 const SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
@@ -6,7 +6,8 @@ const SHELL_ASSETS = [
   "/assets/app-icon-192.png",
   "/assets/app-icon-512.svg",
   "/assets/feature-components.css?v=20261222-file-editor-ai-1",
-  "/assets/proxmox-monitoring.css?v=20261230-proxmox-1",
+  "/assets/proxmox-monitoring.css?v=20261230-monitoring-bot-1",
+  "/assets/monitoring-bot.css?v=20261230-monitoring-bot-1",
   "/assets/i18n.js?v=20261230-proxmox-1",
   "/assets/app.js?v=20261230-proxmox-1"
 ];
