@@ -63,6 +63,10 @@ class MobileRuntimeTests(unittest.TestCase):
         self.assertEqual(result["current_ma"], -825.0)
         self.assertEqual(result["cycle_count"], 145)
 
+    def test_battery_temperature_accepts_comma_decimal_strings(self):
+        self.assertEqual(mobile_runtime._number("27,4"), 27.4)
+        self.assertIsNone(mobile_runtime._number("27,4,1"))
+
     def test_battery_sensor_reports_missing_termux_api_without_fake_values(self):
         with patch.object(mobile_runtime.shutil, "which", return_value=None):
             result = mobile_runtime.read_battery_status()
