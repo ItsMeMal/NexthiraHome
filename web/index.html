@@ -1264,6 +1264,36 @@
             </div>
           </form>
         </div>
+        <section class="card p-5 sm:p-6 space-y-4" id="ai-agent-workspace">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div><h2 class="font-bold text-[16px]">NexthiraHome AI Agent</h2><p class="text-[12px] mt-1" style="color:var(--text-3);">Persistent memory and reusable text skills. Separate from the OpenAI-compatible API Gateway below.</p></div>
+            <span id="ai-agent-workspace-status" class="pill pill-muted">Memuat workspace…</span>
+          </div>
+          <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <section class="rounded-2xl border p-4 space-y-3" style="border-color:var(--line-soft);background:var(--surface-2);">
+              <div class="flex items-center justify-between gap-2"><div><h3 class="font-bold text-[13px]">Persistent memory</h3><p class="text-[11px] mt-0.5" style="color:var(--text-3);">Facts you explicitly ask the agent to remember.</p></div><span id="ai-agent-memory-count" class="pill pill-muted">0</span></div>
+              <form id="ai-agent-memory-form" class="flex flex-col sm:flex-row gap-2">
+                <input id="ai-agent-memory-input" class="inp min-w-0 flex-1" maxlength="1200" placeholder="Remember that my server is an HG680P…" required />
+                <button type="submit" class="btn btn-primary btn-sm shrink-0">Remember</button>
+              </form>
+              <div id="ai-agent-memory-list" class="space-y-2 max-h-64 overflow-y-auto"><p class="text-[12px]" style="color:var(--text-3);">No saved memories yet.</p></div>
+            </section>
+            <section class="rounded-2xl border p-4 space-y-3" style="border-color:var(--line-soft);background:var(--surface-2);">
+              <div class="flex items-center justify-between gap-2"><div><h3 class="font-bold text-[13px]">Skills library</h3><p class="text-[11px] mt-0.5" style="color:var(--text-3);">Reusable instructions only; skills do not execute code.</p></div><span id="ai-agent-skill-count" class="pill pill-muted">0</span></div>
+              <form id="ai-agent-skill-form" class="space-y-2">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label class="lbl">Skill name<input id="ai-agent-skill-name" class="inp" maxlength="80" placeholder="Homelab diagnostics" required /></label>
+                  <label class="lbl">Skill ID<input id="ai-agent-skill-slug" class="inp font-mono" maxlength="48" pattern="[a-z0-9][a-z0-9-]{1,47}" placeholder="homelab-diagnostics" required /></label>
+                </div>
+                <label class="lbl">Description<input id="ai-agent-skill-description" class="inp" maxlength="240" placeholder="How the agent should approach diagnostics" /></label>
+                <label class="lbl">Instructions<textarea id="ai-agent-skill-instructions" class="inp min-h-[100px]" rows="4" maxlength="12000" placeholder="Write reusable instructions for the agent…" required></textarea></label>
+                <div class="flex justify-end"><button type="submit" class="btn btn-primary btn-sm">Save skill</button></div>
+              </form>
+              <div id="ai-agent-skill-list" class="space-y-2 max-h-64 overflow-y-auto"><p class="text-[12px]" style="color:var(--text-3);">No skills saved yet.</p></div>
+            </section>
+          </div>
+          <p class="text-[10.5px] leading-relaxed" style="color:var(--text-3);">Memories and skills are stored locally with restricted file permissions. Credentials and secret-like values are rejected as memories. The agent cannot run arbitrary shell commands or execute skill text.</p>
+        </section>
         <section class="card p-5 sm:p-6 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div><h2 class="font-bold text-[16px]">Nexthira AI Gateway</h2><p class="text-[12px] mt-1" style="color:var(--text-3);">Satu endpoint OpenAI-compatible untuk provider dan aplikasi lain.</p></div>
@@ -1667,6 +1697,31 @@
           </div>
         </div>
 
+        <section class="card p-5 sm:p-6 space-y-4" id="monitoring-bot-card">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div><h2 class="font-bold text-[16px]">NexthiraHome Monitoring Bot</h2><p class="text-[12px] mt-1" style="color:var(--text-3);">Dedicated Telegram bot with inline menu, formatted reports, alert notifications, and its own pairing list.</p></div>
+            <span id="monitoring-bot-status" class="pill pill-muted">Not configured</span>
+          </div>
+          <div class="rounded-xl border p-3 text-[11.5px] leading-relaxed" style="border-color:var(--line-soft);background:var(--surface-2);color:var(--text-2);">
+            This is a separate Telegram bot from the AI Agent Messaging Gateway. Create a second bot with BotFather and use its own token here. Its chats, token, and subscriptions are isolated.
+          </div>
+          <form id="monitoring-bot-form" class="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-2">
+            <label class="lbl min-w-0">Telegram bot token<input id="monitoring-bot-token" class="inp font-mono" type="password" autocomplete="new-password" placeholder="123456789:monitoring-bot-token" required /></label>
+            <div class="flex items-end"><button id="monitoring-bot-connect" type="submit" class="btn btn-primary btn-sm">Save & connect</button></div>
+          </form>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p id="monitoring-bot-meta" class="text-[11px]" style="color:var(--text-3);">Token is stored on the server; it is never returned to the browser.</p>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="monitoring-bot-toggle" class="btn btn-sm" disabled>Disable bot</button>
+              <button type="button" id="monitoring-bot-remove" class="btn btn-sm btn-danger" disabled>Remove token</button>
+            </div>
+          </div>
+          <p id="monitoring-bot-error" class="hidden text-[11px]" style="color:var(--bad);" role="status" aria-live="polite"></p>
+          <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 border-t pt-4" style="border-color:var(--line-soft);">
+            <div class="space-y-2"><div class="flex items-center justify-between gap-2"><h3 class="font-bold text-[13px]">Pairing requests</h3><span id="monitoring-bot-pending-count" class="pill pill-muted">0 pending</span></div><div id="monitoring-bot-pairing-list" class="space-y-2"><p class="text-[12px]" style="color:var(--text-3);">No pending requests.</p></div></div>
+            <div class="space-y-2"><div class="flex items-center justify-between gap-2"><h3 class="font-bold text-[13px]">Approved chats</h3><span id="monitoring-bot-connection-count" class="pill pill-muted">0 chats</span></div><div id="monitoring-bot-connection-list" class="space-y-2"><p class="text-[12px]" style="color:var(--text-3);">No approved chats.</p></div></div>
+          </div>
+        </section>
         <div id="monitor-stat-grid" class="grid grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
         <div class="card p-5 sm:p-6 space-y-4">
           <div class="flex flex-wrap items-start justify-between gap-3">
@@ -2297,8 +2352,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/markdown/markdown.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/searchcursor.min.js"></script>
-  <script src="/assets/i18n.js?v=20261229-android-sensors-1"></script>
-  <script src="/assets/app.js?v=20261229-android-sensors-1"></script>
+  <script src="/assets/i18n.js?v=20261229-monitor-agent-1"></script>
+  <script src="/assets/app.js?v=20261229-monitor-agent-1"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
