@@ -352,10 +352,10 @@ async def _handle_incoming(platform: str, chat_id: str, user_id: str, name: str,
         pairing, created = _record_pairing(platform, chat_id, user_id, name)
         if created or message.startswith("/start"):
             reply = (
-                "NexthiraHome AI Agent is not paired with this chat yet.\\n"
+                "NexthiraHome AI Agent is not paired with this chat yet.\n"
                 "Open NexthiraHome → AI Assistant → Messaging Gateway, "
-                "then approve this pairing request.\\n"
-                "Verification code: " + pairing["code"] + "\\n"
+                "then approve this pairing request.\n"
+                "Verification code: " + pairing["code"] + "\n"
                 "No messages are processed before approval."
             )
             try:
@@ -368,7 +368,7 @@ async def _handle_incoming(platform: str, chat_id: str, user_id: str, name: str,
     if command in {"/start", "/help"}:
         await _send_channel(
             platform, chat_id,
-            "🤖 NexthiraHome AI Agent is ready.\\n"
+            "🤖 NexthiraHome AI Agent is ready.\n"
             "Send a question or describe a task. Use /reset to clear this chat's conversation history."
         )
         return
