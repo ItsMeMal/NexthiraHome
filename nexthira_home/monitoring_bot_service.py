@@ -61,9 +61,9 @@ def _normalise_notification_settings(value: Any) -> dict[str, Any]:
         raise ValueError("Quiet hours switch must be true or false.")
     start = str(quiet_value.get("start", defaults["quiet_hours"]["start"]))
     end = str(quiet_value.get("end", defaults["quiet_hours"]["end"]))
-    if not re.fullmatch(r"(?:[01]\\d|2[0-3]):[0-5]\\d", start):
+    if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", start):
         raise ValueError("Quiet hours start must use HH:MM format.")
-    if not re.fullmatch(r"(?:[01]\\d|2[0-3]):[0-5]\\d", end):
+    if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", end):
         raise ValueError("Quiet hours end must use HH:MM format.")
     if quiet_enabled and start == end:
         raise ValueError("Quiet hours start and end cannot be the same.")
