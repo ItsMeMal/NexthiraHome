@@ -84,11 +84,7 @@ class MonitoringBotServiceTests(unittest.TestCase):
             ],
             "subscriptions": ["1001", "1002"],
         })
-        service._write_config({
-            **service._read_config(),
-            "allowed_chats": [row for row in service._allowed_chats() if row["chat_id"] != "1001"],
-            "subscriptions": ["1002"],
-        })
+        service._remove_connection("1001")
         self.assertEqual([row["chat_id"] for row in service._allowed_chats()], ["1002"])
         self.assertEqual(service._read_config()["subscriptions"], ["1002"])
 
