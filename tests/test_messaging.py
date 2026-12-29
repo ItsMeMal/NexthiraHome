@@ -74,6 +74,37 @@ class MessagingTests(unittest.TestCase):
         self.assertEqual(data["allowed_chats"], [])
         self.assertNotIn("telegram:1003", data["sessions"])
 
+    def test_monitoring_subscription_is_scoped_to_the_current_chat(self):
+        messaging._write_config({
+            "monitoring_subscriptions": [
+                {"platform": "telegram", "chat_id": "1001", "user_id": "1001", "enabled": True}
+            ]
+        })
+        messaging._set_monitoring_subscription("whatsapp", "628123@s.whatsapp.net", "628123@s.whatsapp.net", True)
+        data = json.loads(self.config_path.read_text(encoding="utf-8"))
+        self.assertEqual(len(data["monitoring_subscriptions"]), 2)
+
+        messaging._set_monitoring_subscription("whatsapp", "628123@s.whatsapp.net", "628123@s.whatsapp.net", False)
+        data = json.loads(self.config_path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            data["monitoring_subscriptions"],
+            [{"platform": "telegram", "chat_id": "1001", "user_id": "1001", "enabled": True}],
+        )
+
+    def test_removing_connection_also_removes_monitoring_subscription(self):
+        messaging._write_config({
+            "allowed_chats": [{
+                "platform": "telegram", "chat_id": "1003", "user_id": "1003",
+                "name": "User", "approved_at": "now",
+            }],
+            "monitoring_subscriptions": [{
+                "platform": "telegram", "chat_id": "1003", "user_id": "1003", "enabled": True
+            }],
+        })
+        messaging._remove_connection("telegram", "1003")
+        data = json.loads(self.config_path.read_text(encoding="utf-8"))
+        self.assertEqual(data["monitoring_subscriptions"], [])
+
     def test_node_major_parser(self):
         self.assertEqual(messaging._node_major("v22.12.0"), 22)
         self.assertEqual(messaging._node_major("v18.20.0"), 18)
