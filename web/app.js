@@ -1183,12 +1183,28 @@ async function loadMobileServer(){
     ["Tegangan baterai",battery.voltage_mv==null?"—":battery.voltage_mv+" mV"],
     ["Arus baterai",battery.current_ma==null?"—":battery.current_ma+" mA"],
     ["Kesehatan baterai",battery.health||"—"],
-    ["Status baterai",battery.status||"—"]
+    ["Status baterai",battery.status||"—"],
+    ["Siklus baterai",battery.cycle_count==null?"—":battery.cycle_count],
+    ["Sumber daya",battery.plugged||"—"],
+    ["Teknologi baterai",battery.technology||"—"],
+    ["Baterai terpasang",battery.present==null?"—":battery.present?"Ya":"Tidak"]
    ];
    $("#mobile-battery-grid").innerHTML=values.map(item=>tile(item[0],item[1])).join("");
   }else{
    $("#mobile-battery-grid").innerHTML='<div class="col-span-full rounded-2xl p-3 text-[12px]" style="background:var(--surface-2);color:var(--text-3)">'+esc(battery.message||"Sensor baterai belum tersedia.")+'</div>';
   }
+  const hardware=d.hardware_sensors||{},sensorList=hardware.sensors||[];
+  $("#mobile-sensor-count").textContent=hardware.available?String(hardware.count??sensorList.length):"—";
+  $("#mobile-sensor-inventory").innerHTML=hardware.available&&sensorList.length
+   ?sensorList.map(sensor=>{
+     const detail=[sensor.vendor,sensor.sensor_type,sensor.resolution==null?"":"res "+sensor.resolution,sensor.power_ma==null?"":"power "+sensor.power_ma+" mA"].filter(Boolean).join(" · ");
+     return '<div class="rounded-xl p-2.5 min-w-0" style="background:var(--surface-2);border:1px solid var(--line-soft)"><div class="text-[12px] font-semibold break-words">'+esc(sensor.name)+'</div><div class="text-[10.5px] mt-1 break-words" style="color:var(--text-3)">'+esc(detail||"Metadata tidak dilaporkan")+'</div></div>';
+    }).join("")
+   :'<div class="col-span-full text-[12px]" style="color:var(--text-3)">'+esc(hardware.message||"Sensor perangkat belum tersedia.")+'</div>';
+  const zones=d.thermal_zones||[];
+  $("#mobile-thermal-grid").innerHTML=zones.length
+   ?zones.map(zone=>tile(zone.name,zone.temperature_c+" °C")).join("")
+   :'<div class="col-span-full text-[11.5px]" style="color:var(--text-3)">Data zona suhu tidak tersedia pada perangkat ini.</div>';
   $("#mobile-server-state").textContent=d.listen_host==="127.0.0.1"?"LOCAL ONLY":"LAN ACTIVE";
   $("#mobile-network-mode").value=d.network_mode||"local";
   $("#mobile-boot-enabled").checked=d.boot_enabled===true;
@@ -1227,6 +1243,25 @@ function initMobileServerControls(){
   finally{button.disabled=false;}
  });
  $("#mobile-server-refresh")?.addEventListener("click",()=>loadMobileServer().catch(error=>toast(error.message,true)));
+ $("#mobile-sensor-scan")?.addEventListener("click",async event=>{
+  const button=event.currentTarget,status=$("#mobile-sensor-status"),readings=$("#mobile-sensor-readings");
+  button.disabled=true;button.textContent="Membaca data sensor…";
+  status.textContent="";readings.innerHTML="";
+  try{
+   const result=await api("/api/mobile/sensors");
+   const samples=result.sensors||[];
+   if(samples.length){
+    readings.innerHTML=samples.map(sensor=>{
+     const values=(sensor.values||[]).map(value=>Number(value).toFixed(3)).join(", ");
+     return '<div class="rounded-2xl p-3" style="background:var(--surface-2);border:1px solid var(--line-soft)"><div class="text-[11px] font-semibold" style="color:var(--text-3)">'+esc(sensor.name)+'</div><strong class="block text-[13px] mt-1 tabular-nums break-words">'+esc(values+(sensor.unit?" "+sensor.unit:""))+'</strong>'+(sensor.accuracy?'<div class="text-[10px] mt-1" style="color:var(--text-3)">Accuracy '+esc(sensor.accuracy)+'</div>':"")+'</div>';
+    }).join("");
+   }
+   status.textContent=result.message||("Sampel diterima: "+samples.length);
+   if(result.sampled_at)status.textContent+=" · "+new Date(result.sampled_at*1000).toLocaleTimeString();
+   if(!result.available)toast(result.message||"Sensor perangkat tidak tersedia.",true);
+  }catch(error){status.textContent=error.message;toast(error.message,true);}
+  finally{button.disabled=false;button.textContent="Baca seluruh sensor sekali";}
+ });
 }
 
 async function refreshAll() {
