@@ -574,7 +574,8 @@ async def _poll_loop() -> None:
             raise
         except Exception as exc:
             _RUNTIME["connected"] = False
-            _RUNTIME["last_error"] = str(exc)[:260]
+            detail = str(exc)
+            _RUNTIME["last_error"] = "Telegram API request failed." if token and token in detail else detail[:260]
             await asyncio.sleep(5)
 
 
@@ -704,6 +705,7 @@ def build_monitoring_bot_router(
         _write_config(data)
         _RUNTIME["connected"] = False
         _RUNTIME["bot_username"] = ""
+        _RUNTIME["last_error"] = ""
         return _public_status()
 
     @router.post("/pairings/{pairing_id}/approve")
