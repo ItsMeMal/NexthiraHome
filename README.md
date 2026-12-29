@@ -27,7 +27,9 @@ A custom, lightweight homelab control panel for Armbian devices such as the HG68
 
 ## OS-aware installation
 
-The installer detects the OS family, package manager, init system, architecture and available host commands. Supported package manager paths are APT (Debian, Ubuntu, Armbian), DNF (Fedora / RHEL-family), Pacman (Arch-family), APK (Alpine), and pkg (Android / Termux).
+The installer detects Android/Termux before selecting a Linux package path, then detects the OS family, package manager, init system, architecture and available host commands. Android detection fails closed: if Android is detected but a usable Termux package environment is not found, installation stops instead of attempting Linux package commands. Supported package manager paths are APT (Debian, Ubuntu, Armbian), DNF (Fedora / RHEL-family), Pacman (Arch-family), APK (Alpine), and pkg (Android / Termux).
+
+The installer provisions Python and the OS packages needed by the dashboard when they are missing. It also ensures Node.js 20+ and npm for the optional WhatsApp bridge, targeting Node.js 24 LTS; Debian/Ubuntu/Armbian APT systems use the official NodeSource 24.x repository when their bundled Node.js is too old. If Node.js cannot be provisioned on a platform, the dashboard still installs, but the WhatsApp bridge remains unavailable until Node.js 20+ and npm are installed. WhatsApp's JavaScript packages are installed on demand from the Messaging Gateway setup panel. The installer does not install Docker or database servers automatically because those are optional services. It uses an already active systemd/OpenRC init system rather than replacing or installing a new init system.
 
 ### Linux — one command
 
@@ -39,7 +41,7 @@ Linux installation requires root because host administration features manage ser
 
     curl -fsSL https://raw.githubusercontent.com/ItsMeMal/NexthiraHome/main/install-curl.sh | bash
 
-The Termux bootstrap keeps a source checkout under ~/.local/share/nexthira-home/source and installs NexthiraHome as the regular Android app user. After installation, run nexthira-home start and open http://127.0.0.1:8787 on the same phone. Use nexthira-home status, nexthira-home logs, and nexthira-home stop to manage it. Termux Mobile mode does not provide Linux host user, service, disk, SMART, database, Docker App Store, or power management.
+The Termux bootstrap keeps a source checkout under ~/.local/share/nexthira-home/source and installs NexthiraHome as the regular Android app user. The dashboard listens on http://127.0.0.1:8787 by default. In Settings → Android Phone Server, you can explicitly switch to a private Wi-Fi/Ethernet IPv4 address for access from other devices on the same LAN; the server never binds to every interface for this option. Run nexthira-home restart in Termux after changing the network mode. The same panel reads battery telemetry through Termux:API, lists the hardware sensors exposed by Android, provides an on-demand one-shot sample of all exposed sensors, displays readable kernel thermal zones, and can create a Termux:Boot startup script. Sensor availability depends on phone hardware, firmware, kernel/HAL, and Android permissions; unavailable readings are not estimated. Install the matching Termux:API and Termux:Boot companion apps from the same source as Termux; open Termux:Boot once before relying on boot startup. Use nexthira-home status, nexthira-home logs, and nexthira-home stop to manage it. Termux Mobile mode does not provide Linux host user administration, host service management, disk mounting, SMART, database administration, Docker App Store, or host power control.
 
 ### Manual installation
 
@@ -71,7 +73,7 @@ The AI assistant can inspect the curated App Store and prepare an install propos
 
 ## Security notes
 
-On Linux, the host backend runs as root because some dashboard controls administer services, users, packages, disks and power. Termux runs unprivileged as the Android app user and binds to localhost. Protect the dashboard with its generated password, keep Linux installs on a trusted LAN or private VPN, and never configure public port forwarding for 8787.
+On Linux, the host backend runs as root because some dashboard controls administer services, users, packages, disks and power. Termux runs unprivileged as the Android app user and binds to localhost by default. Its optional LAN mode binds only to a detected private Wi-Fi/Ethernet IPv4 address and still requires the dashboard password. Use a trusted network and never configure public port forwarding for 8787. Android battery optimization and manufacturer process management may still stop background work; a Termux:Boot script and optional wake lock improve availability but cannot guarantee 24/7 uptime.
 
 ## Service management
 

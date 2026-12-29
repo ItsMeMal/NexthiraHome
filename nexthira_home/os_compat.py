@@ -35,12 +35,32 @@ def _read_os_release() -> dict[str, str]:
     return {}
 
 
+def _is_termux_runtime(env: dict[str, str]) -> bool:
+    if not sys.platform.startswith("linux"):
+        return False
+
+    prefix = env.get("PREFIX", "")
+    if prefix and prefix.endswith("/com.termux/files/usr") and (Path(prefix) / "bin" / "pkg").is_file():
+        return True
+
+    pkg_path = shutil.which("pkg") or ""
+    if "/com.termux/files/usr/bin/pkg" in pkg_path:
+        return True
+    if env.get("TERMUX_VERSION") and pkg_path:
+        return True
+
+    for candidate in (
+        Path("/data/data/com.termux/files/usr"),
+        Path("/data/user/0/com.termux/files/usr"),
+    ):
+        if (candidate / "bin" / "pkg").is_file():
+            return True
+    return False
+
+
 def detect_environment() -> dict[str, Any]:
     env = os.environ
-    prefix = env.get("PREFIX", "")
-    termux = sys.platform.startswith("linux") and (
-        "/com.termux/" in prefix or prefix.endswith("/com.termux/files/usr") or bool(env.get("TERMUX_VERSION"))
-    )
+    termux = _is_termux_runtime(env)
     system = platform.system()
     release = _read_os_release()
     os_id = "android" if termux else release.get("ID", system.lower() or "unknown")
@@ -93,6 +113,10 @@ def detect_environment() -> dict[str, Any]:
     capabilities: dict[str, dict[str, Any]] = {
         "system_metrics": {"supported": linux_host, "reason": "Host metrics are available through psutil." if linux_host else "Host metrics adapter is not available on this operating system."},
         "terminal": {"supported": has_pty and bool(shell), "reason": "PTY terminal is available." if has_pty and shell else "A POSIX PTY and a usable shell are required."},
+        "mobile_server": {"supported": termux, "reason": "Android phone server controls are available in Termux." if termux else "Available only in Android / Termux mode."},
+        "battery_monitoring": {"supported": termux and bool(which("termux-battery-status")), "reason": "Termux:API battery command is available; its companion Android app must also be installed." if termux and which("termux-battery-status") else "Install the termux-api package and the matching Termux:API companion app." if termux else "Available only in Android / Termux mode."},
+        "sensor_monitoring": {"supported": termux and bool(which("termux-sensor")), "reason": "Android hardware sensor inventory and on-demand readings are available through termux-sensor." if termux and which("termux-sensor") else "Install the termux-api package and matching Termux:API companion app." if termux else "Available only in Android / Termux mode."},
+        "boot_startup": {"supported": termux, "reason": "Can create a Termux:Boot startup script; install and open the Termux:Boot companion app first." if termux else "Available only in Android / Termux mode."},
         "package_updates": {"supported": package_updates, "reason": f"Updates use {package_manager}." if package_updates else "No supported package manager or required privileges were detected."},
         "service_management": {"supported": service_management, "reason": f"Service controls use {init_system}." if service_management else "No supported service manager is active."},
         "system_logs": {"supported": bool(commands["journalctl"]) or Path(os.environ.get("NEXTHIRA_LOG_DIR", "/var/log")).is_dir(), "reason": "System journal or readable log files are available." if commands["journalctl"] or Path("/var/log").is_dir() else "No supported system log source was detected."},

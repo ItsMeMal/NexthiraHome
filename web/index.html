@@ -1986,6 +1986,66 @@
               <div id="system-details" class="divide-y text-[13px]" style="border-color: var(--line-soft);"></div>
               <div id="platform-capabilities" class="pt-3 border-t space-y-2" style="border-color: var(--line-soft);"></div>
             </div>
+            <div id="mobile-server-card" class="card p-5 sm:p-6 space-y-4 hidden">
+              <div class="flex items-center justify-between gap-3">
+                <div>
+                  <h2 class="font-bold text-[16px]">Server Android</h2>
+                  <p class="text-[12px] mt-1" style="color:var(--text-3);">Akses jaringan, sensor baterai, dan startup otomatis HP.</p>
+                </div>
+                <span id="mobile-server-state" class="pill pill-muted">LOCAL</span>
+              </div>
+              <div id="mobile-battery-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <div class="col-span-full text-[12.5px]" style="color:var(--text-3);">Membaca sensor baterai…</div>
+              </div>
+              <div class="border-t pt-3.5 space-y-3" style="border-color:var(--line-soft);">
+                <div class="flex items-center justify-between gap-3">
+                  <h3 class="text-[14px] font-semibold">Sensor perangkat</h3>
+                  <span class="pill pill-muted"><strong id="mobile-sensor-count">—</strong>&nbsp; sensor terdeteksi</span>
+                </div>
+                <p class="text-[11.5px]" style="color:var(--text-3);">Sensor hardware yang dilaporkan Android. Daftar bergantung pada model HP dan driver.</p>
+                <div id="mobile-sensor-inventory" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div class="col-span-full text-[12px]" style="color:var(--text-3);">Memindai sensor perangkat…</div>
+                </div>
+                <div class="space-y-2">
+                  <h4 class="text-[12.5px] font-semibold">Zona suhu Android</h4>
+                  <div id="mobile-thermal-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    <div class="col-span-full text-[11.5px]" style="color:var(--text-3);">Data suhu perangkat belum tersedia.</div>
+                  </div>
+                </div>
+                <div class="space-y-2">
+                  <button type="button" id="mobile-sensor-scan" class="btn btn-sm w-full">Baca seluruh sensor sekali</button>
+                  <p class="text-[11px]" style="color:var(--text-3);">Pembacaan dilakukan atas permintaan, bukan terus-menerus, untuk membatasi penggunaan baterai.</p>
+                  <p id="mobile-sensor-status" class="text-[11.5px]" style="color:var(--text-2);">Belum ada sampel sensor.</p>
+                  <div id="mobile-sensor-readings" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+                </div>
+              </div>
+              <form id="mobile-network-form" class="space-y-3 border-t pt-3.5" style="border-color:var(--line-soft);">
+                <label class="lbl">Akses dashboard
+                  <select id="mobile-network-mode" class="sel">
+                    <option value="local">Hanya HP ini</option>
+                    <option value="lan">Wi-Fi / LAN privat</option>
+                  </select>
+                </label>
+                <p id="mobile-network-help" class="text-[12px]" style="color:var(--text-3);">Akses LAN dibatasi ke alamat privat Wi-Fi/Ethernet. Jangan gunakan port forwarding publik.</p>
+                <button type="submit" class="btn btn-primary w-full">Simpan akses jaringan</button>
+              </form>
+              <form id="mobile-boot-form" class="space-y-3 border-t pt-3.5" style="border-color:var(--line-soft);">
+                <label class="flex items-start gap-2.5 text-[13px] cursor-pointer">
+                  <input id="mobile-boot-enabled" type="checkbox" class="rounded mt-0.5" />
+                  <span>Mulai otomatis setelah HP dinyalakan</span>
+                </label>
+                <label class="flex items-start gap-2.5 text-[13px] cursor-pointer">
+                  <input id="mobile-wake-lock" type="checkbox" class="rounded mt-0.5" />
+                  <span>Gunakan wake lock agar server tetap aktif saat layar mati</span>
+                </label>
+                <button type="submit" class="btn w-full">Simpan startup otomatis</button>
+                <p class="text-[11.5px]" style="color:var(--text-3);">Termux:Boot harus dipasang dari sumber yang sama dengan Termux dan dibuka sekali sebelum startup otomatis bekerja.</p>
+              </form>
+              <div class="flex items-center justify-between gap-2 border-t pt-3" style="border-color:var(--line-soft);">
+                <p id="mobile-server-status" class="text-[12px] leading-relaxed" style="color:var(--text-2);">—</p>
+                <button type="button" id="mobile-server-refresh" class="btn btn-sm shrink-0">Segarkan</button>
+              </div>
+            </div>
           </div>
 
           <div class="space-y-4">
@@ -2237,8 +2297,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/markdown/markdown.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/searchcursor.min.js"></script>
-  <script src="/assets/i18n.js?v=20261224-bilingual-fix-1"></script>
-  <script src="/assets/app.js?v=20261229-messaging-1"></script>
+  <script src="/assets/i18n.js?v=20261229-android-sensors-1"></script>
+  <script src="/assets/app.js?v=20261229-android-sensors-1"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {

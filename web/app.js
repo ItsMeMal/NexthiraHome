@@ -1156,7 +1156,9 @@ async function loadSystem(){
  const d=await api("/api/system/info"),p=d.platform||{},pretty=p.os_name||(d.os_release.match(/PRETTY_NAME="([^"]+)"/)||[,"Unknown OS"])[1];
  const rows=[["Nama server",d.hostname],["Sistem",pretty],["Keluarga OS",p.os_family||"unknown"],["Mode runtime",p.mode||"unknown"],["Kernel",d.kernel],["Arsitektur",d.architecture],["Python",d.python],["Paket manager",d.package_manager],["Init system",p.init_system||"none"],["Hak akses",p.is_root?"Root":"Unprivileged"]];
  $("#system-details").innerHTML=rows.map(r=>'<div class="py-2.5 flex justify-between gap-3"><span style="color:var(--text-3);">'+esc(r[0])+'</span><strong class="font-semibold text-right">'+esc(r[1])+'</strong></div>').join("");
- const names={system_metrics:"Metrik host",terminal:"Terminal web",package_updates:"Update paket OS",service_management:"Manajemen servis",system_logs:"Log sistem",user_management:"Pengguna Linux",storage_management:"Disk dan mount",smart_health:"SMART health",database_management:"Manajer database",app_store:"App Store Docker",power_management:"Kontrol daya host",network_diagnostics:"Diagnostik jaringan",backup_restore:"Backup dan pemulihan"},caps=p.capabilities||{};
+ const names={system_metrics:"Metrik host",terminal:"Terminal web",package_updates:"Update paket OS",service_management:"Manajemen servis",system_logs:"Log sistem",user_management:"Pengguna Linux",storage_management:"Disk dan mount",smart_health:"SMART health",database_management:"Manajer database",app_store:"App Store Docker",power_management:"Kontrol daya host",network_diagnostics:"Diagnostik jaringan",backup_restore:"Backup dan pemulihan",mobile_server:"Mode server Android",battery_monitoring:"Sensor baterai Android",boot_startup:"Autostart Termux:Boot"},caps=p.capabilities||{};
+ $("#mobile-server-card")?.classList.toggle("hidden",p.is_termux!==true);
+ if(p.is_termux===true) await loadMobileServer();
  $("#platform-capabilities").innerHTML='<div class="capability-heading">DUKUNGAN FITUR · '+esc(String(p.mode||"unknown").toUpperCase())+'</div>'+Object.entries(names).map(([k,label])=>{const c=caps[k]||{},ok=c.supported===true;return '<div class="platform-capability"><span><strong>'+label+'</strong><small>'+esc(c.reason||"Tidak dilaporkan oleh adapter OS.")+'</small></span><b class="'+(ok?"capability-supported":"capability-unavailable")+'">'+(ok?"TERSEDIA":"TIDAK TERSEDIA")+'</b></div>';}).join("");
  const gated={storage:"storage_management",services:"service_management",logs:"system_logs",apps:"app_store",databases:"database_management",users:"user_management",terminal:"terminal"};
  Object.entries(gated).forEach(([page,key])=>{const ok=Boolean(caps[key]&&caps[key].supported);document.querySelectorAll('[data-page="'+page+'"],[data-mob="'+page+'"],[data-sheet="'+page+'"]').forEach(el=>el.classList.toggle("hidden",!ok));});
@@ -1165,6 +1167,103 @@ async function loadSystem(){
  const add=$("#add-user-open");if(add)add.disabled=(caps.user_management||{}).supported!==true;const access=$("#access-level");if(access)access.textContent=p.is_root?"ROOT ACCESS":"UNPRIVILEGED";
  $("#kernel-value").textContent=d.kernel;$("#footer-kernel").textContent=d.kernel;$("#terminal-host").textContent=d.hostname;$("#host-platform").textContent=pretty;
 }
+
+async function loadMobileServer(){
+ const card=$("#mobile-server-card");if(!card)return;
+ try{
+  const d=await api("/api/mobile/status");
+  card.classList.toggle("hidden",d.mobile!==true);
+  if(d.mobile!==true)return;
+  const battery=d.battery||{};
+  const tile=(label,value)=>'<div class="rounded-2xl p-3" style="background:var(--surface-2);border:1px solid var(--line-soft)"><div class="text-[11px]" style="color:var(--text-3)">'+esc(label)+'</div><strong class="block text-[14px] mt-1 tabular-nums">'+esc(value)+'</strong></div>';
+  if(battery.available){
+   const values=[
+    ["Persentase baterai",battery.percentage==null?"—":battery.percentage+"%"],
+    ["Suhu baterai",battery.temperature_c==null?"—":battery.temperature_c+" °C"],
+    ["Tegangan baterai",battery.voltage_mv==null?"—":battery.voltage_mv+" mV"],
+    ["Arus baterai",battery.current_ma==null?"—":battery.current_ma+" mA"],
+    ["Kesehatan baterai",battery.health||"—"],
+    ["Status baterai",battery.status||"—"],
+    ["Siklus baterai",battery.cycle_count==null?"—":battery.cycle_count],
+    ["Sumber daya",battery.plugged||"—"],
+    ["Teknologi baterai",battery.technology||"—"],
+    ["Baterai terpasang",battery.present==null?"—":battery.present?"Ya":"Tidak"]
+   ];
+   $("#mobile-battery-grid").innerHTML=values.map(item=>tile(item[0],item[1])).join("");
+  }else{
+   $("#mobile-battery-grid").innerHTML='<div class="col-span-full rounded-2xl p-3 text-[12px]" style="background:var(--surface-2);color:var(--text-3)">'+esc(battery.message||"Sensor baterai belum tersedia.")+'</div>';
+  }
+  const hardware=d.hardware_sensors||{},sensorList=hardware.sensors||[];
+  $("#mobile-sensor-count").textContent=hardware.available?String(hardware.count??sensorList.length):"—";
+  $("#mobile-sensor-inventory").innerHTML=hardware.available&&sensorList.length
+   ?sensorList.map(sensor=>{
+     const detail=[sensor.vendor,sensor.sensor_type,sensor.resolution==null?"":"res "+sensor.resolution,sensor.power_ma==null?"":"power "+sensor.power_ma+" mA"].filter(Boolean).join(" · ");
+     return '<div class="rounded-xl p-2.5 min-w-0" style="background:var(--surface-2);border:1px solid var(--line-soft)"><div class="text-[12px] font-semibold break-words">'+esc(sensor.name)+'</div><div class="text-[10.5px] mt-1 break-words" style="color:var(--text-3)">'+esc(detail||"Metadata tidak dilaporkan")+'</div></div>';
+    }).join("")
+   :'<div class="col-span-full text-[12px]" style="color:var(--text-3)">'+esc(hardware.message||"Sensor perangkat belum tersedia.")+'</div>';
+  const zones=d.thermal_zones||[];
+  $("#mobile-thermal-grid").innerHTML=zones.length
+   ?zones.map(zone=>tile(zone.name,zone.temperature_c+" °C")).join("")
+   :'<div class="col-span-full text-[11.5px]" style="color:var(--text-3)">Data zona suhu tidak tersedia pada perangkat ini.</div>';
+  $("#mobile-server-state").textContent=d.listen_host==="127.0.0.1"?"LOCAL ONLY":"LAN ACTIVE";
+  $("#mobile-network-mode").value=d.network_mode||"local";
+  $("#mobile-boot-enabled").checked=d.boot_enabled===true;
+  $("#mobile-wake-lock").checked=d.wake_lock_enabled===true;
+  const lines=[d.network_message||""];
+  if(d.active_url)lines.push("Aktif: "+d.active_url);
+  if(d.lan_url)lines.push("Alamat LAN: "+d.lan_url);
+  if(d.restart_required)lines.push("Jalankan nexthira-home restart di Termux untuk menerapkan perubahan.");
+  if(d.boot_enabled)lines.push("Skrip Termux:Boot sudah dibuat.");
+  $("#mobile-server-status").textContent=lines.filter(Boolean).join(" ");
+ }catch(error){
+  card.classList.remove("hidden");
+  $("#mobile-server-status").textContent=error.message;
+ }
+}
+
+function initMobileServerControls(){
+ $("#mobile-network-form")?.addEventListener("submit",async event=>{
+  event.preventDefault();
+  const button=event.currentTarget.querySelector('button[type="submit"]');button.disabled=true;
+  try{
+   const result=await api("/api/mobile/network",{method:"POST",body:{mode:$("#mobile-network-mode").value}});
+   toast(result.restart_required?"Mode jaringan disimpan. Restart NexthiraHome dari Termux untuk menerapkannya.":"Mode jaringan disimpan.");
+   await loadMobileServer();
+  }catch(error){toast(error.message,true);}
+  finally{button.disabled=false;}
+ });
+ $("#mobile-boot-form")?.addEventListener("submit",async event=>{
+  event.preventDefault();
+  const button=event.currentTarget.querySelector('button[type="submit"]');button.disabled=true;
+  try{
+   const result=await api("/api/mobile/boot",{method:"POST",body:{enabled:$("#mobile-boot-enabled").checked,wake_lock:$("#mobile-wake-lock").checked}});
+   toast(result.enabled?"Skrip Termux:Boot dibuat. Pastikan aplikasi pendamping sudah dibuka sekali.":"Autostart dinonaktifkan.");
+   await loadMobileServer();
+  }catch(error){toast(error.message,true);}
+  finally{button.disabled=false;}
+ });
+ $("#mobile-server-refresh")?.addEventListener("click",()=>loadMobileServer().catch(error=>toast(error.message,true)));
+ $("#mobile-sensor-scan")?.addEventListener("click",async event=>{
+  const button=event.currentTarget,status=$("#mobile-sensor-status"),readings=$("#mobile-sensor-readings");
+  button.disabled=true;button.textContent="Membaca data sensor…";
+  status.textContent="";readings.innerHTML="";
+  try{
+   const result=await api("/api/mobile/sensors");
+   const samples=result.sensors||[];
+   if(samples.length){
+    readings.innerHTML=samples.map(sensor=>{
+     const values=(sensor.values||[]).map(value=>Number(value).toFixed(3)).join(", ");
+     return '<div class="rounded-2xl p-3" style="background:var(--surface-2);border:1px solid var(--line-soft)"><div class="text-[11px] font-semibold" style="color:var(--text-3)">'+esc(sensor.name)+'</div><strong class="block text-[13px] mt-1 tabular-nums break-words">'+esc(values+(sensor.unit?" "+sensor.unit:""))+'</strong>'+(sensor.accuracy?'<div class="text-[10px] mt-1" style="color:var(--text-3)">Accuracy '+esc(sensor.accuracy)+'</div>':"")+'</div>';
+    }).join("");
+   }
+   status.textContent=result.message||("Sampel diterima: "+samples.length);
+   if(result.sampled_at)status.textContent+=" · "+new Date(result.sampled_at*1000).toLocaleTimeString();
+   if(!result.available)toast(result.message||"Sensor perangkat tidak tersedia.",true);
+  }catch(error){status.textContent=error.message;toast(error.message,true);}
+  finally{button.disabled=false;button.textContent="Baca seluruh sensor sekali";}
+ });
+}
+
 async function refreshAll() {
   try {
     const results = await Promise.all([
@@ -1987,6 +2086,7 @@ $("#pref-language")?.addEventListener("change", event => {
 });
 window.NexthiraI18n?.init();
 initShell();
+initMobileServerControls();
 setInterval(() => {
   const now = new Date();
   const clock = $("#clock"); if (clock) clock.textContent = now.toLocaleTimeString([], {hour12:false});
@@ -2003,6 +2103,7 @@ setInterval(() => { if (state.page === "network" && !$("#app-view").classList.co
 setInterval(() => { if (state.page === "proxmox" && !$("#app-view").classList.contains("hidden")) loadProxmoxData().catch(error => toast(error.message,true)); }, 30000);
 setInterval(() => { if (state.page === "proxmox-monitoring" && !$("#app-view").classList.contains("hidden")) loadProxmoxMonitoring().catch(error => toast(error.message,true)); }, 30000);
 setInterval(() => { if (state.page === "monitoring" && !$("#app-view").classList.contains("hidden")) loadMonitoring().catch(error => toast(error.message,true)); }, 30000);
+setInterval(() => { if (state.page === "settings" && !$("#mobile-server-card")?.classList.contains("hidden")) loadMobileServer().catch(error => toast(error.message,true)); }, 30000);
 (async function init() { try { await api("/api/session"); showApp(); await loadSystem(); const route = readRoute(); await navigate(route.page, {updateUrl:false, filePath:route.filePath}); } catch(_) { showLogin(); } })();
 
 $("#file-refresh").addEventListener("click",()=>loadFiles(state.filePath).catch(e=>toast(e.message,true)));

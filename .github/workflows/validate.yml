@@ -44,7 +44,8 @@ jobs:
           if (/id="login-view" class="[^"]*\bhidden\b/.test(html)) throw new Error("Login fallback must be visible before JavaScript starts");
           if (/id="toggle-password"[^>]*class="[^"]*\blogin-submit\b/.test(html)) throw new Error("Password toggle must not use the submit loading class");
           if (!/type="submit"[^>]*login-submit/.test(html)) throw new Error("Login submit loading class is missing");
-          if (!html.includes("/assets/app.js?v=20261229-messaging-1")) throw new Error("Messaging frontend asset version is missing");
+          if (!html.includes("/assets/app.js?v=20261229-android-sensors-1")) throw new Error("Android server frontend asset version is missing");
+          if (!html.includes("/assets/i18n.js?v=20261229-android-sensors-1")) throw new Error("Android server localization asset version is missing");
           if (!html.includes("nexthira-auth-visibility-guard")) throw new Error("Login visibility fallback is missing");
           if (html.includes("/assets/app.css")) throw new Error("Legacy shell stylesheet must not be loaded");
           if (!html.includes("/assets/feature-components.css?v=20261222-file-editor-ai-1")) throw new Error("Feature component stylesheet is missing");
@@ -57,6 +58,11 @@ jobs:
           for (const id of ["power-monitor-status", "power-monitor-grid", "power-monitor-note"]) { if (!html.includes(`id="${id}"`)) throw new Error(`Power monitoring UI ${id} is missing`); }
           for (const id of ["overview-power-meta", "overview-power-status", "overview-power-watts", "overview-power-today", "overview-power-month"]) { if (!html.includes(`id="${id}"`)) throw new Error(`Overview power summary ${id} is missing`); }
           for (const id of ["power-estimate-form", "power-estimate-enabled", "power-estimate-idle", "power-estimate-peak", "power-estimate-form-status", "power-estimate-auto-card", "power-estimate-auto-name", "power-estimate-auto-summary", "power-estimate-confidence"]) { if (!html.includes(`id="${id}"`)) throw new Error(`Power estimate control ${id} is missing`); }
+          for (const id of ["mobile-server-card", "mobile-battery-grid", "mobile-sensor-count", "mobile-sensor-inventory", "mobile-thermal-grid", "mobile-sensor-scan", "mobile-sensor-status", "mobile-sensor-readings", "mobile-network-form", "mobile-network-mode", "mobile-boot-form", "mobile-boot-enabled", "mobile-wake-lock"]) { if (!html.includes(`id="${id}"`)) throw new Error(`Android server control ${id} is missing`); }
+          const mobile = fs.readFileSync("nexthira_home/mobile_runtime.py", "utf8");
+          for (const helper of ["get_private_lan_ipv4", "resolve_bind_host", "read_battery_status", "read_device_sensor_inventory", "read_device_sensor_sample", "read_android_thermal_zones", "configure_boot_autostart"]) { if (!mobile.includes(helper)) throw new Error(`Android server helper ${helper} is missing`); }
+          if (!mobile.includes('@router.get("/status")') || !mobile.includes('@router.get("/sensors")') || !mobile.includes('@router.post("/network")') || !mobile.includes('@router.post("/boot")')) throw new Error("Android server API routes are missing");
+          if (!js.includes('api("/api/mobile/status")') || !js.includes('api("/api/mobile/sensors")') || !js.includes("initMobileServerControls")) throw new Error("Android server frontend actions are missing");
           const power = fs.readFileSync("nexthira_home/power_monitoring.py", "utf8");
           for (const helper of ["save_estimate_config", "record_estimated_power_sample", "_read_estimated_power_status", "detect_auto_power_profile", "resolve_estimate_profile"]) { if (!power.includes(helper)) throw new Error(`Power estimate backend helper ${helper} is missing`); }
           if (!power.includes('@router.post("/estimate")') || !js.includes('api("/api/power/estimate"')) throw new Error("Power estimate configuration route or form action is missing");
@@ -87,11 +93,11 @@ jobs:
           if (!manifest.icons.some(icon => icon.sizes === "192x192" && icon.src === "/assets/app-icon-192.png")) throw new Error("PWA 192px icon is missing from the manifest");
           if (!manifest.icons.some(icon => icon.sizes === "512x512" && icon.src === "/assets/app-icon-512.svg")) throw new Error("PWA 512px icon is missing from the manifest");
           const worker = fs.readFileSync("web/service-worker.js", "utf8");
-          if (!worker.includes("nexthira-shell-v6") || !worker.includes("app.js?v=20261229-messaging-1") || !worker.includes("i18n.js?v=20261224-bilingual-fix-1") || !worker.includes("app-icon-512.svg")) throw new Error("PWA cache must use the current dashboard asset version and icon");
+          if (!worker.includes("nexthira-shell-v8") || !worker.includes("app.js?v=20261229-android-sensors-1") || !worker.includes("i18n.js?v=20261229-android-sensors-1") || !worker.includes("app-icon-512.svg")) throw new Error("PWA cache must use the current dashboard asset version and icon");
           if (!worker.includes('url.pathname.startsWith("/api/")') || !worker.includes('url.pathname.startsWith("/v1/")')) throw new Error("PWA worker must bypass API and Gateway caching");
           if (!html.includes("id=\"pwa-install-btn\"") || !js.includes("beforeinstallprompt") || !js.includes("appinstalled")) throw new Error("PWA install button or prompt flow is missing");
           if (!html.includes('lang="en"') || !html.includes('id="pref-language"') || !html.includes('value="id">Bahasa Indonesia')) throw new Error("English default or Indonesian language selector is missing");
-          if (!html.includes("/assets/i18n.js?v=20261224-bilingual-fix-1") || !js.includes("NexthiraI18n")) throw new Error("Dashboard localization integration is missing");
+          if (!html.includes("/assets/i18n.js?v=20261229-android-sensors-1") || !js.includes("NexthiraI18n")) throw new Error("Dashboard localization integration is missing");
           const locale = fs.readFileSync("web/i18n.js", "utf8");
           if (!locale.includes("prefs.language = next") || !locale.includes("new MutationObserver")) throw new Error("Language persistence or dynamic localization is missing");
           for (const route of ["build_ai_gateway_router", "/v1/models", "/v1/chat/completions", "/providers", "/gateway/keys", "/deployments/{proposal_id}/approve"]) {

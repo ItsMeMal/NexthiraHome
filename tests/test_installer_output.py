@@ -15,6 +15,31 @@ class InstallerOutputTests(unittest.TestCase):
         end = self.script.index(next_marker, start)
         return self.script[start:end]
 
+    def test_android_installation_fails_closed_before_linux_path(self):
+        self.assertIn("is_android_runtime() {", self.script)
+        self.assertIn("resolve_termux_prefix() {", self.script)
+        self.assertIn("/data/data/com.termux/files/usr", self.script)
+        android_guard = self.script.index("if is_android_runtime && ! is_termux; then")
+        linux_root_check = self.script.index('if [[ "$(id -u)" -ne 0 ]]')
+        self.assertLess(android_guard, linux_root_check)
+
+        bootstrap = (REPOSITORY_ROOT / "install-curl.sh").read_text(encoding="utf-8")
+        self.assertIn("is_android_runtime() {", bootstrap)
+        self.assertIn("resolve_termux_prefix() {", bootstrap)
+        self.assertLess(
+            bootstrap.index("if is_android_runtime && ! is_termux; then"),
+            bootstrap.index('if [[ "$(uname -s)" != "Linux" ]]')
+        )
+
+    def test_installer_provisions_python_and_node_runtime(self):
+        for dependency in ("python3-venv", "python3-pip", "nodejs-lts npm", "nodejs npm"):
+            self.assertIn(dependency, self.script)
+        self.assertIn("Node.js 24 LTS", self.script)
+        self.assertIn("setup_24.x", self.script)
+        self.assertIn("node_runtime_ready()", self.script)
+        self.assertIn("WhatsApp bridge disabled", self.script)
+        self.assertIn("Python installation failed", self.script)
+
     def test_new_password_is_not_printed_mid_installation(self):
         body = self.function_body("create_credentials", "\nshow_install_summary()")
         self.assertIn('INITIAL_ADMIN_PASSWORD="$ADMIN_PASSWORD"', body)

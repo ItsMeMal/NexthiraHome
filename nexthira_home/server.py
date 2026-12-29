@@ -26,6 +26,7 @@ from typing import Any
 import psutil
 from . import file_editor
 from . import os_compat
+from .mobile_runtime import build_mobile_router
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -731,12 +732,13 @@ async def terminal(websocket: WebSocket):
     fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
     try:
         shell = TERMINAL_SHELL if Path(TERMINAL_SHELL).exists() else (shutil.which("sh") or "/bin/sh")
+        terminal_cwd = str(Path.home()) if os_compat.detect_environment().get("is_termux") else "/root"
         env = os.environ.copy()
         env.update({"TERM": "xterm-256color", "COLORTERM": "truecolor"})
         # Avoid login profiles: Armbian first-login hooks can relaunch account setup.
         process = subprocess.Popen(
             [shell, "-i"], stdin=slave, stdout=slave, stderr=slave,
-            cwd="/root", env=env, preexec_fn=os.setsid, close_fds=True,
+            cwd=terminal_cwd, env=env, preexec_fn=os.setsid, close_fds=True,
         )
         os.close(slave)
         while process.poll() is None:
@@ -819,6 +821,7 @@ from .lan_discovery import build_lan_router
 app.include_router(build_proxmox_router(require_auth, require_post_origin, json_body))
 app.include_router(build_proxmox_monitoring_router(require_auth))
 app.include_router(build_lan_router(require_auth, require_post_origin, json_body))
+app.include_router(build_mobile_router(require_auth, require_post_origin, json_body))
 register_backup_scheduler(app)
 register_monitor(app)
 register_power_monitor(app)
