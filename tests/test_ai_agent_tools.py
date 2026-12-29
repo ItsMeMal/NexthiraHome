@@ -6,6 +6,36 @@ from nexthira_home import ai_assistant
 
 
 class AIAgentToolTests(unittest.TestCase):
+    def test_agent_memory_and_skill_writes_require_explicit_user_intent(self):
+        no_request = [{"role": "user", "content": "My server runs Armbian."}]
+        self.assertFalse(ai_assistant._explicit_agent_write_request(no_request, "remember_fact"))
+        self.assertTrue(ai_assistant._explicit_agent_write_request(
+            [{"role": "user", "content": "Please remember that my server runs Armbian."}],
+            "remember_fact",
+        ))
+        self.assertFalse(ai_assistant._explicit_agent_write_request(
+            [{"role": "user", "content": "Do not remember this."}],
+            "remember_fact",
+        ))
+        self.assertTrue(ai_assistant._explicit_agent_write_request(
+            [{"role": "user", "content": "Forget that saved memory."}],
+            "forget_memory",
+        ))
+        self.assertTrue(ai_assistant._explicit_agent_write_request(
+            [{"role": "user", "content": "Buat skill baru untuk pemeriksaan host."}],
+            "save_agent_skill",
+        ))
+        self.assertFalse(ai_assistant._explicit_agent_write_request(
+            [{"role": "user", "content": "Jangan buat skill baru."}],
+            "save_agent_skill",
+        ))
+
+    def test_memory_write_tool_is_blocked_without_user_permission(self):
+        with patch.object(ai_assistant.agent_runtime, "remember_fact") as remember:
+            result = ai_assistant._run_agent_tool("remember_fact", {"content": "server runs Armbian"})
+        self.assertFalse(result["ok"])
+        remember.assert_not_called()
+
     def test_agent_tools_include_memory_skills_and_read_only_host_actions(self):
         names = {
             item["function"]["name"]
