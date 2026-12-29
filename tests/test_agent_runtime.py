@@ -30,6 +30,10 @@ class AgentRuntimeTests(unittest.TestCase):
             agent_runtime.remember_fact("API key: sk-abcdefghijklmnopqrstuvwx")
         with self.assertRaisesRegex(ValueError, "credential or secret"):
             agent_runtime.remember_fact("123456:abcdefghijklmnopqrstuvwxyz_012345")
+        with self.assertRaisesRegex(ValueError, "credential or secret"):
+            agent_runtime.remember_fact("-----BEGIN OPENSSH PRIVATE KEY-----")
+        with self.assertRaisesRegex(ValueError, "credential or secret"):
+            agent_runtime.remember_fact("Bearer eyJhbGciOiJIUzI1NiJ9.signaturepayload")
 
     def test_memory_can_be_forgotten_by_id(self):
         memory = agent_runtime.remember_fact("Use port 8787 for the dashboard.")
