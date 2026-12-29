@@ -22,8 +22,10 @@ A custom, lightweight homelab control panel for Armbian devices such as the HG68
 - Curated App Store for selected ARM64/AMD64 container apps, with install, lifecycle controls, logs, and persistent app data
 - In-browser UTF-8 text editor (up to 1 MB), with syntax highlighting where editor assets are available and automatic backups before saving
 - Installable Progressive Web App (PWA) shell for supported browsers; offline cache is limited to static UI assets and never caches API responses
-- OpenAI-compatible multi-provider AI Gateway with provider fallback, separately managed client API keys, and a deployment assistant for approval-gated App Store installs
-- Messaging Gateway for Telegram Bot API long polling and WhatsApp Web through Baileys (no Meta Cloud API), with per-chat sessions, dashboard pairing approval, and persistent allowlists
+- OpenAI-compatible multi-provider AI Gateway with provider fallback and separately managed client API keys
+- NexthiraHome AI Agent with persistent memory, reusable text skills, read-only host/service/app inspection tools, and approval-gated App Store install proposals
+- AI Agent Messaging Gateway for Telegram Bot API long polling and WhatsApp Web through Baileys (no Meta Cloud API), with independent per-chat sessions and dashboard pairing approval
+- Standalone Telegram Monitoring Bot with its own token, chat approvals, inline keyboard menu, formatted reports, and alert/recovery notifications
 
 ## OS-aware installation
 
