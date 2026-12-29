@@ -49,6 +49,8 @@ _WHATSAPP_RUNTIME: dict[str, Any] = {
 }
 _BACKGROUND_TASKS: list[asyncio.Task[Any]] = []
 _CHAT_SEMAPHORE = asyncio.Semaphore(2)
+_LAST_SENSOR_SAMPLE: dict[str, float] = {}
+SENSOR_SAMPLE_COOLDOWN_SECONDS = 15
 
 
 def _utc_now() -> str:
@@ -454,9 +456,24 @@ async def _handle_incoming(platform: str, chat_id: str, user_id: str, name: str,
             _set_monitoring_subscription(platform, chat_id, user_id, False)
             response = "Monitoring notifications disabled for this chat. You can still use monitoring commands."
         else:
-            response = await asyncio.to_thread(
-                monitoring_bot.build_response, command, arguments
-            )
+            if command == "/sensors":
+                sensor_key = platform + ":" + chat_id
+                now = time.monotonic()
+                last_sample = _LAST_SENSOR_SAMPLE.get(sensor_key, 0.0)
+                if now - last_sample < SENSOR_SAMPLE_COOLDOWN_SECONDS:
+                    remaining = int(SENSOR_SAMPLE_COOLDOWN_SECONDS - (now - last_sample)) + 1
+                    response = f"Sensor scan is rate-limited. Try again in {remaining} seconds."
+                else:
+                    _LAST_SENSOR_SAMPLE[sensor_key] = now
+                    if len(_LAST_SENSOR_SAMPLE) > MAX_ALLOWED_CHATS:
+                        _LAST_SENSOR_SAMPLE.pop(next(iter(_LAST_SENSOR_SAMPLE)))
+                    response = await asyncio.to_thread(
+                        monitoring_bot.build_response, command, arguments
+                    )
+            else:
+                response = await asyncio.to_thread(
+                    monitoring_bot.build_response, command, arguments
+                )
         await _send_channel(platform, chat_id, response)
         return
 
