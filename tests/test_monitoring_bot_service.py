@@ -76,6 +76,69 @@ class MonitoringBotServiceTests(unittest.TestCase):
         self.assertNotIn("token", status)
         self.assertEqual(json.loads(self.config_path.read_text())["token"], token)
 
+
+    def test_notification_settings_are_persisted_and_return_safe_defaults(self):
+        defaults = service._notification_settings({})
+        self.assertTrue(defaults["metrics"]["cpu"])
+        self.assertTrue(defaults["send_recovery"])
+        self.assertFalse(defaults["quiet_hours"]["enabled"])
+        saved = service._save_notification_settings({
+            "metrics": {"cpu": False, "memory": True, "disk": False, "temperature": True},
+            "send_recovery": False,
+            "quiet_hours": {"enabled": True, "start": "23:00", "end": "06:30"},
+        })
+        self.assertFalse(saved["metrics"]["cpu"])
+        self.assertTrue(saved["quiet_hours"]["enabled"])
+        stored = json.loads(self.config_path.read_text(encoding="utf-8"))
+        self.assertEqual(stored["notification_settings"], saved)
+
+    def test_notification_settings_reject_invalid_switches_and_times(self):
+        with self.assertRaises(service.HTTPException):
+            service._save_notification_settings({
+                "metrics": {"cpu": "yes"},
+                "quiet_hours": {"enabled": False, "start": "22:00", "end": "07:00"},
+            })
+        with self.assertRaises(service.HTTPException):
+            service._save_notification_settings({
+                "metrics": {},
+                "quiet_hours": {"enabled": True, "start": "23:00", "end": "23:00"},
+            })
+        self.assertEqual(service._notification_settings({})["quiet_hours"]["start"], "22:00")
+
+    def test_quiet_hours_support_daytime_and_overnight_windows(self):
+        from datetime import datetime, timezone
+        daytime = {"quiet_hours": {"enabled": True, "start": "09:00", "end": "17:00"}}
+        overnight = {"quiet_hours": {"enabled": True, "start": "22:00", "end": "07:00"}}
+        self.assertTrue(service._quiet_hours_active(daytime, datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)))
+        self.assertFalse(service._quiet_hours_active(daytime, datetime(2026, 12, 30, 18, 0, tzinfo=timezone.utc)))
+        self.assertTrue(service._quiet_hours_active(overnight, datetime(2026, 12, 30, 23, 0, tzinfo=timezone.utc)))
+        self.assertTrue(service._quiet_hours_active(overnight, datetime(2026, 12, 30, 6, 0, tzinfo=timezone.utc)))
+        self.assertFalse(service._quiet_hours_active(overnight, datetime(2026, 12, 30, 12, 0, tzinfo=timezone.utc)))
+
+
+    def test_notification_filter_respects_metric_and_recovery_switches(self):
+        settings = {
+            "metrics": {"cpu": False, "memory": True, "disk": True, "temperature": True},
+            "send_recovery": False,
+            "quiet_hours": {"enabled": False, "start": "22:00", "end": "07:00"},
+        }
+        self.assertFalse(service._notification_allows_alert({"metric": "cpu", "event_type": "raised"}, settings))
+        self.assertFalse(service._notification_allows_alert({"metric": "memory", "event_type": "recovered"}, settings))
+        self.assertTrue(service._notification_allows_alert({"metric": "memory", "event_type": "raised"}, settings))
+
+    def test_status_exposes_notification_settings_and_approved_subscriptions_only(self):
+        service._write_config({
+            "token": "hidden-token",
+            "enabled": True,
+            "allowed_chats": [{"chat_id": "1001", "name": "Owner"}],
+            "subscriptions": ["1001", "9999"],
+            "notification_settings": {"metrics": {"cpu": False}},
+        })
+        status = service._public_status()
+        self.assertNotIn("token", status)
+        self.assertEqual(status["subscriptions"], ["1001"])
+        self.assertFalse(status["notification_settings"]["metrics"]["cpu"])
+
     def test_removing_a_chat_removes_only_its_subscription(self):
         service._write_config({
             "allowed_chats": [

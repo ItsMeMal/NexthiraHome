@@ -80,8 +80,8 @@ class ProxmoxMonitoringUiTests(unittest.TestCase):
         self.assertIn("prefers-reduced-motion: reduce", self.css)
 
     def test_pwa_cache_includes_the_new_stylesheet(self):
-        self.assertIn("nexthira-shell-v10", self.worker)
-        self.assertIn("proxmox-monitoring.css?v=20261230-proxmox-1", self.worker)
+        self.assertIn("nexthira-shell-v11", self.worker)
+        self.assertIn("proxmox-monitoring.css?v=20261230-monitoring-bot-1", self.worker)
 
 
 if __name__ == "__main__":

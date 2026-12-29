@@ -25,10 +25,11 @@ class LocalizationTests(unittest.TestCase):
 
     def test_service_worker_caches_the_current_localization_assets(self):
         worker = (ROOT / "web" / "service-worker.js").read_text(encoding="utf-8")
-        self.assertIn("nexthira-shell-v10", worker)
-        self.assertIn("i18n.js?v=20261230-proxmox-1", worker)
-        self.assertIn("app.js?v=20261230-proxmox-1", worker)
-        self.assertIn("proxmox-monitoring.css?v=20261230-proxmox-1", worker)
+        self.assertIn("nexthira-shell-v11", worker)
+        self.assertIn("i18n.js?v=20261230-monitoring-bot-1", worker)
+        self.assertIn("app.js?v=20261230-monitoring-bot-1", worker)
+        self.assertIn("proxmox-monitoring.css?v=20261230-monitoring-bot-1", worker)
+        self.assertIn("monitoring-bot.css?v=20261230-monitoring-bot-1", worker)
 
 
 if __name__ == "__main__":
