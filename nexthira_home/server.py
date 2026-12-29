@@ -732,12 +732,13 @@ async def terminal(websocket: WebSocket):
     fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
     try:
         shell = TERMINAL_SHELL if Path(TERMINAL_SHELL).exists() else (shutil.which("sh") or "/bin/sh")
+        terminal_cwd = str(Path.home()) if os_compat.detect_environment().get("is_termux") else "/root"
         env = os.environ.copy()
         env.update({"TERM": "xterm-256color", "COLORTERM": "truecolor"})
         # Avoid login profiles: Armbian first-login hooks can relaunch account setup.
         process = subprocess.Popen(
             [shell, "-i"], stdin=slave, stdout=slave, stderr=slave,
-            cwd="/root", env=env, preexec_fn=os.setsid, close_fds=True,
+            cwd=terminal_cwd, env=env, preexec_fn=os.setsid, close_fds=True,
         )
         os.close(slave)
         while process.poll() is None:
