@@ -1,6 +1,6 @@
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
-const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL", proxmoxMonitoring: null, proxmoxSnapshotTarget: null, fileEditor: null, aiMessages: [], aiConfig: null, aiBusy: false, aiProviders: [], aiGatewayKeys: [], aiDeployments: [], aiGatewayNewKey: "", messaging: null, messagingPollTimer: null };
+const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL", proxmoxMonitoring: null, proxmoxSnapshotTarget: null, fileEditor: null, aiMessages: [], aiConfig: null, aiBusy: false, aiProviders: [], aiGatewayKeys: [], aiDeployments: [], aiGatewayNewKey: "", messaging: null, messagingPollTimer: null, monitoringBot: null, monitoringBotPollTimer: null, aiAgentWorkspace: null };
 
 function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
 
@@ -646,6 +646,41 @@ function renderAIChat() {
   target.innerHTML = (rows.join("") || '<div class="ai-chat-empty"><strong>Asisten homelab siap membantu.</strong><span>Tanyakan Docker, Linux, Proxmox, jaringan, atau konfigurasi server.</span></div>') + proposals;
   target.scrollTop = target.scrollHeight;
 }
+
+function renderAgentWorkspace(data) {
+  if (!data) return;
+  const status = $("#ai-agent-workspace-status");
+  if (status) {
+    status.textContent = (data.status?.memories || 0) + " memories · " + (data.status?.active_skills || 0) + " active skills";
+    status.className = "pill " + ((data.status?.memories || data.status?.skills) ? "pill-ok" : "pill-muted");
+  }
+  const memories = data.memories || [], skills = data.skills || [];
+  const memoryCount = $("#ai-agent-memory-count"), skillCount = $("#ai-agent-skill-count");
+  if (memoryCount) memoryCount.textContent = String(memories.length);
+  if (skillCount) skillCount.textContent = String(skills.length);
+  const memoryList = $("#ai-agent-memory-list");
+  if (memoryList) memoryList.innerHTML = memories.map(item =>
+    '<div class="rounded-xl border p-2.5 flex items-start justify-between gap-2" style="border-color:var(--line-soft);background:var(--surface);">' +
+      '<div class="min-w-0"><p class="text-[12px] leading-relaxed break-words">' + esc(item.content) + '</p><p class="text-[10px] mt-1" style="color:var(--text-3);">' + esc(item.source || "user") + ' · ' + (item.updated_at ? new Date(item.updated_at * 1000).toLocaleString() : "") + '</p></div>' +
+      '<button type="button" class="btn btn-sm btn-danger shrink-0" data-agent-memory-delete="' + esc(item.id) + '" aria-label="Delete memory">×</button>' +
+    '</div>'
+  ).join("") || '<p class="text-[12px] py-2" style="color:var(--text-3);">No saved memories yet. Ask the agent to remember a fact or add one here.</p>';
+  const skillList = $("#ai-agent-skill-list");
+  if (skillList) skillList.innerHTML = skills.map(item =>
+    '<div class="rounded-xl border p-2.5 flex items-start justify-between gap-2" style="border-color:var(--line-soft);background:var(--surface);">' +
+      '<div class="min-w-0"><div class="flex flex-wrap items-center gap-1.5"><strong class="text-[12px]">' + esc(item.name) + '</strong><span class="pill ' + (item.enabled ? 'pill-ok' : 'pill-muted') + '">' + (item.enabled ? 'Active' : 'Disabled') + '</span></div><p class="text-[10.5px] font-mono mt-1" style="color:var(--text-3);">' + esc(item.slug) + '</p><p class="text-[11px] mt-1" style="color:var(--text-2);">' + esc(item.description || "No description") + '</p></div>' +
+      '<button type="button" class="btn btn-sm btn-danger shrink-0" data-agent-skill-delete="' + esc(item.slug) + '">Delete</button>' +
+    '</div>'
+  ).join("") || '<p class="text-[12px] py-2" style="color:var(--text-3);">No skills yet. Add reusable instructions above.</p>';
+}
+async function loadAgentWorkspace() {
+  const [status, memories, skills] = await Promise.all([
+    api("/api/ai/agent/status"), api("/api/ai/agent/memories"), api("/api/ai/agent/skills")
+  ]);
+  state.aiAgentWorkspace = {status, memories: memories.memories || [], skills: skills.skills || []};
+  renderAgentWorkspace(state.aiAgentWorkspace);
+}
+
 async function loadAIGateway() {
   const [providers, keys, deployments] = await Promise.all([
     api("/api/ai/providers"), api("/api/ai/gateway/keys"), api("/api/ai/deployments")
@@ -747,6 +782,7 @@ async function loadAI() {
   $("#ai-status").textContent = config.configured ? (config.api_key_configured ? "Provider siap · API key tersimpan" : "Provider siap · tanpa API key") : "Belum dikonfigurasi";
   $("#ai-status").className = "pill " + (config.configured ? "pill-ok" : "pill-warn");
   await loadAIGateway();
+  await loadAgentWorkspace();
   await loadMessaging();
 }
 async function saveAIConfig(event) {
@@ -1130,6 +1166,67 @@ function renderPowerMonitoring(data){
    '</div></div>';
  }).join("");
 }
+
+function renderMonitoringBot(data) {
+  if (!data) return;
+  const status = $("#monitoring-bot-status");
+  if (status) {
+    status.textContent = !data.configured ? "Not configured" : data.connected ? "Connected" : data.enabled ? "Connecting" : "Disabled";
+    status.className = "pill " + (data.connected ? "pill-ok" : data.enabled ? "pill-warn" : "pill-muted");
+  }
+  const meta = $("#monitoring-bot-meta");
+  if (meta) meta.textContent = (data.bot_username ? "@" + data.bot_username + " · " : "") +
+    (data.paired_count || 0) + " approved chats · " + (data.subscribed_count || 0) + " alert subscriptions" +
+    (data.last_update_at ? " · Last update " + new Date(data.last_update_at).toLocaleString() : "");
+  const error = $("#monitoring-bot-error");
+  if (error) { error.textContent = data.last_error || ""; error.classList.toggle("hidden", !data.last_error); }
+  const toggle = $("#monitoring-bot-toggle"), remove = $("#monitoring-bot-remove");
+  if (toggle) { toggle.disabled = !data.configured; toggle.textContent = data.enabled ? "Disable bot" : "Enable bot"; }
+  if (remove) remove.disabled = !data.configured;
+  const pairings = data.pending_pairings || [];
+  const pendingCount = $("#monitoring-bot-pending-count");
+  if (pendingCount) pendingCount.textContent = pairings.length + " pending";
+  const pairingList = $("#monitoring-bot-pairing-list");
+  if (pairingList) pairingList.innerHTML = pairings.map(item =>
+    '<div class="rounded-xl border p-3 space-y-2" style="border-color:var(--line-soft);background:var(--surface-2);">' +
+      '<div class="flex flex-wrap items-center justify-between gap-2"><strong class="text-[12px]">' + esc(item.name) + '</strong><span class="pill pill-muted">Telegram</span></div>' +
+      '<div class="text-[10.5px] font-mono break-all" style="color:var(--text-3);">' + esc(item.chat_id) + ' · Code ' + esc(item.code) + '</div>' +
+      '<div class="flex justify-end gap-2"><button type="button" class="btn btn-sm btn-danger" data-monitor-pair-reject="' + esc(item.id) + '">Reject</button><button type="button" class="btn btn-sm btn-primary" data-monitor-pair-approve="' + esc(item.id) + '">Approve</button></div>' +
+    '</div>'
+  ).join("") || '<p class="text-[12px]" style="color:var(--text-3);">No pending requests.</p>';
+  const connections = data.connections || [];
+  const connectionCount = $("#monitoring-bot-connection-count");
+  if (connectionCount) connectionCount.textContent = connections.length + " chats";
+  const connectionList = $("#monitoring-bot-connection-list");
+  if (connectionList) connectionList.innerHTML = connections.map(item =>
+    '<div class="rounded-xl border p-3 flex items-center justify-between gap-2" style="border-color:var(--line-soft);background:var(--surface-2);">' +
+      '<div class="min-w-0"><strong class="block text-[12px] truncate">' + esc(item.name) + '</strong><span class="text-[10px] font-mono break-all" style="color:var(--text-3);">' + esc(item.chat_id) + '</span></div>' +
+      '<button type="button" class="btn btn-sm btn-danger shrink-0" data-monitor-chat-remove="' + esc(item.chat_id) + '">Revoke</button>' +
+    '</div>'
+  ).join("") || '<p class="text-[12px]" style="color:var(--text-3);">No approved chats.</p>';
+}
+async function loadMonitoringBot() {
+  if (state.monitoringBotPollTimer) { clearTimeout(state.monitoringBotPollTimer); state.monitoringBotPollTimer = null; }
+  const data = await api("/api/monitoring-bot/status");
+  state.monitoringBot = data;
+  renderMonitoringBot(data);
+  if (state.page === "monitoring" && data.enabled) {
+    state.monitoringBotPollTimer = setTimeout(() => loadMonitoringBot().catch(() => {}), 5000);
+  }
+}
+async function saveMonitoringBot(event) {
+  event.preventDefault();
+  const button = $("#monitoring-bot-connect"), input = $("#monitoring-bot-token");
+  button.disabled = true;
+  try {
+    await api("/api/monitoring-bot/config", {method:"POST", body:{token:input.value.trim()}});
+    input.value = "";
+    toast("Dedicated Monitoring Bot connected.");
+    await loadMonitoringBot();
+  } catch (error) { toast(error.message, true); }
+  finally { button.disabled = false; }
+}
+
 async function loadMonitoring(){
  const [d,power]=await Promise.all([
   api("/api/monitoring?hours="+Number($("#monitor-hours").value||24)),
@@ -1140,6 +1237,7 @@ async function loadMonitoring(){
  $("#monitor-stat-grid").innerHTML=["cpu","memory","disk","temperature"].map(m=>'<div class="card card-hover p-4 sm:p-5"><div class="text-[12.5px] font-medium" style="color:var(--text-3);">'+names[m]+'</div><div class="text-[28px] font-extrabold mt-1 tabular" style="color:'+colors[m]+';">'+(last[m]==null?"—":Number(last[m]).toFixed(1)+(m==="temperature"?"°C":"%"))+'</div></div>').join("");
  const cpu=monitorPath(samples,"cpu"),mem=monitorPath(samples,"memory"),disk=monitorPath(samples,"disk");$("#monitor-chart").innerHTML='<path class="grid-line" d="M25 16H875 M25 96H875 M25 176H875"/><path class="cpu-line" d="'+cpu+'"/><path class="memory-line" d="'+mem+'"/><path class="disk-line" d="'+disk+'"/>'+(samples.length?"":'<text x="25" y="35" fill="#9aa8ca">Belum ada sampel. Monitor mencatat setiap 30 detik.</text>');
  const t=d.thresholds||{};["cpu","memory","disk","temperature"].forEach(m=>$("#threshold-"+m).value=t[m]==null?"":t[m]);const alerts=d.alerts||[];$("#monitor-alert-count").textContent=alerts.length+" CATATAN";
+ loadMonitoringBot().catch(error=>{const target=$("#monitoring-bot-error");if(target){target.textContent=error.message;target.classList.remove("hidden");}});
  $("#monitor-alert-list").innerHTML=alerts.map(a=>'<div class="p-3.5 rounded-2xl flex justify-between items-center gap-3 text-[13px]" style="background:var(--surface-2);"><div class="min-w-0"><strong class="capitalize">'+esc(a.metric)+' '+Number(a.value).toFixed(1)+(a.metric==="temperature"?" °C":"%")+' (batas '+esc(a.threshold)+')</strong><div class="text-[11.5px]" style="color:var(--text-3);">'+(a.resolved_at?"Sudah normal":"Masih aktif")+(a.acknowledged_at?" • Sudah dibaca":"")+' · '+new Date(a.ts*1000).toLocaleString()+'</div></div>'+(!a.acknowledged_at?'<button class="btn btn-sm shrink-0" data-alert-ack="'+a.id+'">Oke</button>':"")+'</div>').join("")||'<div class="text-[13px] py-4 text-center" style="color:var(--text-3);">Semua rapi, nggak ada alert aktif.</div>';
 }
 
@@ -2124,6 +2222,80 @@ document.addEventListener("keydown",event=>{
   if($("#file-editor-modal")&&!$("#file-editor-modal").classList.contains("hidden")&&(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="s"){event.preventDefault();saveFileEditor();}
   if(event.key==="Escape"&&state.fileEditor)closeFileEditor();
 });
+
+$("#ai-agent-memory-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const input=$("#ai-agent-memory-input"), button=event.currentTarget.querySelector('button[type="submit"]');
+  button.disabled=true;
+  try {
+    await api("/api/ai/agent/memories",{method:"POST",body:{content:input.value.trim()}});
+    input.value=""; await loadAgentWorkspace(); toast("Memory saved.");
+  } catch(error) { toast(error.message,true); }
+  finally { button.disabled=false; }
+});
+$("#ai-agent-memory-list").addEventListener("click", async event => {
+  const button=event.target.closest("[data-agent-memory-delete]"); if(!button)return;
+  if(!await dialogConfirm("Delete this persistent memory?"))return;
+  button.disabled=true;
+  try { await api("/api/ai/agent/memories/"+encodeURIComponent(button.dataset.agentMemoryDelete),{method:"DELETE",body:{}}); await loadAgentWorkspace(); toast("Memory deleted."); }
+  catch(error) { button.disabled=false; toast(error.message,true); }
+});
+$("#ai-agent-skill-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button=event.currentTarget.querySelector('button[type="submit"]'); button.disabled=true;
+  try {
+    await api("/api/ai/agent/skills",{method:"POST",body:{
+      slug:$("#ai-agent-skill-slug").value.trim(),name:$("#ai-agent-skill-name").value.trim(),
+      description:$("#ai-agent-skill-description").value.trim(),instructions:$("#ai-agent-skill-instructions").value
+    }});
+    event.currentTarget.reset(); await loadAgentWorkspace(); toast("Agent skill saved.");
+  } catch(error) { toast(error.message,true); }
+  finally { button.disabled=false; }
+});
+$("#ai-agent-skill-list").addEventListener("click", async event => {
+  const button=event.target.closest("[data-agent-skill-delete]"); if(!button)return;
+  if(!await dialogConfirm("Delete skill "+button.dataset.agentSkillDelete+"?"))return;
+  button.disabled=true;
+  try { await api("/api/ai/agent/skills/"+encodeURIComponent(button.dataset.agentSkillDelete),{method:"DELETE",body:{}}); await loadAgentWorkspace(); toast("Skill deleted."); }
+  catch(error) { button.disabled=false; toast(error.message,true); }
+});
+$("#monitoring-bot-form").addEventListener("submit", saveMonitoringBot);
+$("#monitoring-bot-toggle").addEventListener("click", async () => {
+  const button=$("#monitoring-bot-toggle"); if(!state.monitoringBot?.configured)return;
+  button.disabled=true;
+  try {
+    const enabled=!state.monitoringBot.enabled;
+    await api("/api/monitoring-bot/enabled",{method:"POST",body:{enabled}});
+    toast(enabled?"Monitoring Bot enabled.":"Monitoring Bot disabled.");
+    await loadMonitoringBot();
+  } catch(error) { toast(error.message,true); }
+  finally { button.disabled=false; }
+});
+$("#monitoring-bot-remove").addEventListener("click", async () => {
+  if(!await dialogConfirm("Remove the dedicated Monitoring Bot token and revoke all its paired chats?"))return;
+  try { await api("/api/monitoring-bot/config",{method:"DELETE",body:{}}); toast("Monitoring Bot token removed."); await loadMonitoringBot(); }
+  catch(error) { toast(error.message,true); }
+});
+$("#monitoring-bot-pairing-list").addEventListener("click", async event => {
+  const approve=event.target.closest("[data-monitor-pair-approve]");
+  const reject=event.target.closest("[data-monitor-pair-reject]");
+  const target=approve||reject; if(!target)return;
+  target.disabled=true;
+  const id=approve?approve.dataset.monitorPairApprove:reject.dataset.monitorPairReject;
+  try {
+    await api("/api/monitoring-bot/pairings/"+encodeURIComponent(id)+(approve?"/approve":"/reject"),{method:"POST",body:{}});
+    toast(approve?"Monitoring chat approved.":"Pairing request rejected.");
+    await loadMonitoringBot();
+  } catch(error) { target.disabled=false; toast(error.message,true); }
+});
+$("#monitoring-bot-connection-list").addEventListener("click", async event => {
+  const button=event.target.closest("[data-monitor-chat-remove]"); if(!button)return;
+  if(!await dialogConfirm("Revoke this Monitoring Bot chat?"))return;
+  button.disabled=true;
+  try { await api("/api/monitoring-bot/connections/"+encodeURIComponent(button.dataset.monitorChatRemove),{method:"DELETE",body:{}}); await loadMonitoringBot(); toast("Chat access revoked."); }
+  catch(error) { button.disabled=false; toast(error.message,true); }
+});
+
 $("#ai-config-form").addEventListener("submit",saveAIConfig);
 $("#ai-chat-form").addEventListener("submit",sendAIMessage);
 $("#ai-chat-input").addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();sendAIMessage();}});
