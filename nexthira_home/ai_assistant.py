@@ -553,7 +553,45 @@ def _agent_tool_definitions() -> list[dict[str, Any]]:
     ]
 
 
-def _run_agent_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+def _explicit_agent_write_request(messages: list[dict[str, Any]], tool_name: str) -> bool:
+    latest_user = ""
+    for item in reversed(messages):
+        if isinstance(item, dict) and item.get("role") == "user":
+            content = item.get("content")
+            latest_user = content if isinstance(content, str) else str(content or "")
+            break
+    text = " ".join(latest_user.lower().split())
+    if not text:
+        return False
+
+    negative = re.search(
+        r"\\b(?:do not|don't|never|jangan|tidak usah|nggak usah|gak usah|ga usah)\\b.{0,48}"
+        r"\\b(?:remember|memorize|save|store|ingat|simpan|create|buat|bikin|add|tambah|update|ubah|delete|hapus|forget|lupakan)\\b",
+        text,
+    )
+    if negative:
+        return False
+
+    if tool_name == "remember_fact":
+        return bool(re.search(
+            r"\\b(?:remember|memorize|save|store|keep in mind|catat|ingat|simpan)\\b", text
+        ))
+    if tool_name == "forget_memory":
+        return bool(re.search(
+            r"\\b(?:forget|lupakan|hapus|delete|remove|erase)\\b.{0,60}\\b(?:memory|memori|ingatan|fact|fakta|that|this|it)\\b|"
+            r"\\b(?:forget|lupakan|hapus)\\b",
+            text,
+        ))
+    if tool_name == "save_agent_skill":
+        has_action = re.search(r"\\b(?:create|make|add|save|update|edit|buat|bikin|tambah|simpan|ubah)\\b", text)
+        has_skill = re.search(r"\\bskills?\\b", text)
+        return bool(has_action and has_skill)
+    return False
+
+
+def _run_agent_tool(name: str, arguments: dict[str, Any], *, write_authorized: bool = False) -> dict[str, Any]:
+    if name in {"remember_fact", "forget_memory", "save_agent_skill"} and not write_authorized:
+        return {"ok": False, "error": "This write operation requires an explicit request from the user in the current message."}
     if name == "remember_fact":
         return {"ok": True, "memory": agent_runtime.remember_fact(str(arguments.get("content") or ""), source="agent")}
     if name == "search_memories":
@@ -732,7 +770,8 @@ def _agent_chat_with_provider(provider: dict[str, Any], messages: list[dict[str,
                 arguments = json.loads(raw_arguments) if isinstance(raw_arguments, str) else raw_arguments
                 if not isinstance(arguments, dict):
                     raise ValueError("Tool arguments must be an object.")
-                result = _run_agent_tool(str(name), arguments)
+                write_authorized = _explicit_agent_write_request(messages, str(name))
+                result = _run_agent_tool(str(name), arguments, write_authorized=write_authorized)
                 if result.get("proposal"):
                     pending.append(result["proposal"])
             except (ValueError, TypeError, HTTPException) as exc:
