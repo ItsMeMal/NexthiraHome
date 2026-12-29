@@ -598,7 +598,7 @@ def _public_status() -> dict[str, Any]:
 
 def _save_token(token: str) -> dict[str, Any]:
     token = str(token or "").strip()
-    if not __import__("re").fullmatch(r"\d{5,15}:[A-Za-z0-9_-]{20,}", token):
+    if not re.fullmatch(r"\d{5,15}:[A-Za-z0-9_-]{20,}", token):
         raise HTTPException(400, "Telegram bot token format is invalid.")
     try:
         me = _telegram_api(token, "getMe", {}, 20)
