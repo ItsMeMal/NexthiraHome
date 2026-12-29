@@ -7,7 +7,7 @@ const SHELL_ASSETS = [
   "/assets/app-icon-512.svg",
   "/assets/feature-components.css?v=20261222-file-editor-ai-1",
   "/assets/i18n.js?v=20261229-monitor-agent-1",
-  "/assets/app.js?v=20261229-android-sensors-1"
+  "/assets/app.js?v=20261229-monitor-agent-1"
 ];
 
 self.addEventListener("install", event => {
