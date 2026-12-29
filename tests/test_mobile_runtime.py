@@ -62,6 +62,8 @@ class MobileRuntimeTests(unittest.TestCase):
         self.assertEqual(result["voltage_mv"], 4012)
         self.assertEqual(result["current_ma"], -825.0)
         self.assertEqual(result["cycle_count"], 145)
+        self.assertEqual(result["plugged"], "UNPLUGGED")
+        self.assertTrue(result["present"])
 
     def test_battery_temperature_accepts_comma_decimal_strings(self):
         self.assertEqual(mobile_runtime._number("27,4"), 27.4)
@@ -91,6 +93,53 @@ class MobileRuntimeTests(unittest.TestCase):
         with patch.object(mobile_runtime, "is_termux", return_value=True):
             with self.assertRaisesRegex(ValueError, "boolean"):
                 mobile_runtime.configure_boot_autostart("yes", False)
+
+
+    def test_sensor_inventory_lists_android_hardware_without_assuming_a_fixed_set(self):
+        payload = [
+            {"name": "BMI160 Accelerometer", "vendor": "Bosch", "type": "android.sensor.accelerometer", "resolution": 0.01, "power": 0.2},
+            {"name": "LPS22 Pressure", "vendor": "ST", "stringType": "android.sensor.pressure"},
+        ]
+        with patch.object(mobile_runtime.shutil, "which", return_value="/termux/bin/termux-sensor"), \
+             patch.object(mobile_runtime.subprocess, "run", return_value=CompletedProcess([], 0, json.dumps(payload), "")):
+            result = mobile_runtime.read_device_sensor_inventory()
+        self.assertTrue(result["available"])
+        self.assertEqual(result["count"], 2)
+        self.assertEqual(result["sensors"][0]["vendor"], "Bosch")
+        self.assertEqual(result["sensors"][1]["sensor_type"], "android.sensor.pressure")
+
+    def test_sensor_inventory_reports_missing_termux_api_cleanly(self):
+        with patch.object(mobile_runtime.shutil, "which", return_value=None):
+            result = mobile_runtime.read_device_sensor_inventory()
+        self.assertFalse(result["available"])
+        self.assertEqual(result["sensors"], [])
+
+    def test_sensor_sampling_reads_all_sensors_once_and_assigns_known_units(self):
+        payload = [
+            {"name": "Accelerometer", "values": [0.1, 9.7, -0.2], "accuracy": 3},
+            {"name": "Light", "values": [125.0]},
+        ]
+        def run(args, **kwargs):
+            self.assertEqual(args[1:], ["-a", "-n", "1"])
+            return CompletedProcess(args, 0, json.dumps(payload), "")
+        with patch.object(mobile_runtime.shutil, "which", return_value="/termux/bin/termux-sensor"), \
+             patch.object(mobile_runtime.subprocess, "run", side_effect=run):
+            result = mobile_runtime.read_device_sensor_sample()
+        self.assertTrue(result["available"])
+        self.assertEqual(result["count"], 2)
+        self.assertEqual(result["sensors"][0]["unit"], "m/s²")
+        self.assertEqual(result["sensors"][1]["unit"], "lx")
+
+    def test_android_thermal_zones_read_milli_celsius_without_fake_values(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            zone = root / "thermal_zone0"
+            zone.mkdir()
+            (zone / "type").write_text("cpu-thermal", encoding="utf-8")
+            (zone / "temp").write_text("42100", encoding="utf-8")
+            with patch.object(mobile_runtime, "THERMAL_ROOT", root):
+                result = mobile_runtime.read_android_thermal_zones()
+        self.assertEqual(result, [{"name": "cpu-thermal", "temperature_c": 42.1}])
 
 
 if __name__ == "__main__":
