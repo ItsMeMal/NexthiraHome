@@ -880,6 +880,11 @@ def build_messaging_router(
         data["pending_pairings"] = [item for item in _pending_pairings(data) if item.get("platform") != "whatsapp"]
         sessions = data.get("sessions") if isinstance(data.get("sessions"), dict) else {}
         data["sessions"] = {key: value for key, value in sessions.items() if not key.startswith("whatsapp:")}
+        subscriptions = data.get("monitoring_subscriptions") if isinstance(data.get("monitoring_subscriptions"), list) else []
+        data["monitoring_subscriptions"] = [
+            item for item in subscriptions
+            if not (isinstance(item, dict) and item.get("platform") == "whatsapp")
+        ]
         _write_config(data)
         await _bridge_write({"op": "logout"})
         await asyncio.sleep(1)
