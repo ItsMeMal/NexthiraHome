@@ -93,6 +93,9 @@ def detect_environment() -> dict[str, Any]:
     capabilities: dict[str, dict[str, Any]] = {
         "system_metrics": {"supported": linux_host, "reason": "Host metrics are available through psutil." if linux_host else "Host metrics adapter is not available on this operating system."},
         "terminal": {"supported": has_pty and bool(shell), "reason": "PTY terminal is available." if has_pty and shell else "A POSIX PTY and a usable shell are required."},
+        "mobile_server": {"supported": termux, "reason": "Android phone server controls are available in Termux." if termux else "Available only in Android / Termux mode."},
+        "battery_monitoring": {"supported": termux and bool(which("termux-battery-status")), "reason": "Termux:API battery command is available; its companion Android app must also be installed." if termux and which("termux-battery-status") else "Install the termux-api package and the matching Termux:API companion app." if termux else "Available only in Android / Termux mode."},
+        "boot_startup": {"supported": termux, "reason": "Can create a Termux:Boot startup script; install and open the Termux:Boot companion app first." if termux else "Available only in Android / Termux mode."},
         "package_updates": {"supported": package_updates, "reason": f"Updates use {package_manager}." if package_updates else "No supported package manager or required privileges were detected."},
         "service_management": {"supported": service_management, "reason": f"Service controls use {init_system}." if service_management else "No supported service manager is active."},
         "system_logs": {"supported": bool(commands["journalctl"]) or Path(os.environ.get("NEXTHIRA_LOG_DIR", "/var/log")).is_dir(), "reason": "System journal or readable log files are available." if commands["journalctl"] or Path("/var/log").is_dir() else "No supported system log source was detected."},
