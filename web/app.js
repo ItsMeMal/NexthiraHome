@@ -1,6 +1,6 @@
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
-const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL", proxmoxMonitoring: null, proxmoxSnapshotTarget: null, fileEditor: null, aiMessages: [], aiConfig: null, aiBusy: false, aiProviders: [], aiGatewayKeys: [], aiDeployments: [], aiGatewayNewKey: "", messaging: null, messagingPollTimer: null, monitoringBot: null, monitoringBotPollTimer: null, aiAgentWorkspace: null };
+const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL", proxmoxMonitoring: null, proxmoxSnapshotTarget: null, fileEditor: null, aiMessages: [], aiConfig: null, aiBusy: false, aiProviders: [], aiGatewayKeys: [], aiDeployments: [], aiGatewayNewKey: "", messaging: null, messagingPollTimer: null, monitoringBot: null, monitoringBotPollTimer: null, monitoringBotSettingsDirty: false, aiAgentWorkspace: null };
 
 function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
 
@@ -1171,40 +1171,80 @@ function renderMonitoringBot(data) {
   if (!data) return;
   const status = $("#monitoring-bot-status");
   if (status) {
-    status.textContent = !data.configured ? "Not configured" : data.connected ? "Connected" : data.enabled ? "Connecting" : "Disabled";
+    status.textContent = !data.configured ? "Belum dikonfigurasi" : data.connected ? "Terhubung" : data.enabled ? "Menghubungkan" : "Nonaktif";
     status.className = "pill " + (data.connected ? "pill-ok" : data.enabled ? "pill-warn" : "pill-muted");
   }
   const meta = $("#monitoring-bot-meta");
-  if (meta) meta.textContent = (data.bot_username ? "@" + data.bot_username + " · " : "") +
-    (data.paired_count || 0) + " approved chats · " + (data.subscribed_count || 0) + " alert subscriptions" +
-    (data.last_update_at ? " · Last update " + new Date(data.last_update_at).toLocaleString() : "");
+  if (meta) {
+    const last = data.last_update_at ? " · Update " + new Date(data.last_update_at).toLocaleString() : "";
+    meta.textContent = (data.bot_username ? "@" + data.bot_username + " · " : "") +
+      (data.paired_count || 0) + " chat disetujui · " + (data.subscribed_count || 0) + " langganan alert" + last;
+  }
+  const tokenState = $("#monitoring-bot-token-state");
+  if (tokenState) tokenState.textContent = data.configured ? "Token tersimpan aman di server; token tidak ditampilkan kembali." : "Token belum disimpan.";
   const error = $("#monitoring-bot-error");
   if (error) { error.textContent = data.last_error || ""; error.classList.toggle("hidden", !data.last_error); }
   const toggle = $("#monitoring-bot-toggle"), remove = $("#monitoring-bot-remove");
-  if (toggle) { toggle.disabled = !data.configured; toggle.textContent = data.enabled ? "Disable bot" : "Enable bot"; }
+  if (toggle) { toggle.disabled = !data.configured; toggle.textContent = data.enabled ? "Nonaktifkan bot" : "Aktifkan bot"; }
   if (remove) remove.disabled = !data.configured;
+
+  const settings = data.notification_settings || {};
+  const metrics = settings.metrics || {};
+  if (!state.monitoringBotSettingsDirty) {
+    ["cpu","memory","disk","temperature"].forEach(metric => {
+      const input = $("#monitoring-bot-alert-" + metric);
+      if (input) input.checked = metrics[metric] !== false;
+    });
+    const recovery = $("#monitoring-bot-send-recovery");
+    if (recovery) recovery.checked = settings.send_recovery !== false;
+    const quiet = settings.quiet_hours || {};
+    const quietEnabled = $("#monitoring-bot-quiet-enabled");
+    const quietStart = $("#monitoring-bot-quiet-start");
+    const quietEnd = $("#monitoring-bot-quiet-end");
+    if (quietEnabled) quietEnabled.checked = quiet.enabled === true;
+    if (quietStart) quietStart.value = quiet.start || "22:00";
+    if (quietEnd) quietEnd.value = quiet.end || "07:00";
+    if (quietStart) quietStart.disabled = quiet.enabled !== true;
+    if (quietEnd) quietEnd.disabled = quiet.enabled !== true;
+    const settingsStatus = $("#monitoring-bot-settings-status");
+    if (settingsStatus) settingsStatus.textContent = "Pengaturan tersimpan.";
+  }
+
   const pairings = data.pending_pairings || [];
   const pendingCount = $("#monitoring-bot-pending-count");
-  if (pendingCount) pendingCount.textContent = pairings.length + " pending";
+  if (pendingCount) pendingCount.textContent = pairings.length + " menunggu";
   const pairingList = $("#monitoring-bot-pairing-list");
   if (pairingList) pairingList.innerHTML = pairings.map(item =>
-    '<div class="rounded-xl border p-3 space-y-2" style="border-color:var(--line-soft);background:var(--surface-2);">' +
-      '<div class="flex flex-wrap items-center justify-between gap-2"><strong class="text-[12px]">' + esc(item.name) + '</strong><span class="pill pill-muted">Telegram</span></div>' +
-      '<div class="text-[10.5px] font-mono break-all" style="color:var(--text-3);">' + esc(item.chat_id) + ' · Code ' + esc(item.code) + '</div>' +
-      '<div class="flex justify-end gap-2"><button type="button" class="btn btn-sm btn-danger" data-monitor-pair-reject="' + esc(item.id) + '">Reject</button><button type="button" class="btn btn-sm btn-primary" data-monitor-pair-approve="' + esc(item.id) + '">Approve</button></div>' +
-    '</div>'
-  ).join("") || '<p class="text-[12px]" style="color:var(--text-3);">No pending requests.</p>';
+    '<div class="mbot-list-item"><div class="mbot-list-item-main"><strong>' + esc(item.name) + '</strong><span class="mbot-chat-id">' + esc(item.chat_id) + ' · Kode ' + esc(item.code) + '</span></div>' +
+    '<div class="mbot-row-actions"><button type="button" class="btn btn-sm btn-danger" data-monitor-pair-reject="' + esc(item.id) + '">Tolak</button><button type="button" class="btn btn-sm btn-primary" data-monitor-pair-approve="' + esc(item.id) + '">Setujui</button></div></div>'
+  ).join("") || '<p class="mbot-empty">Belum ada permintaan pairing.</p>';
+
   const connections = data.connections || [];
+  const subscriptions = new Set((data.subscriptions || []).map(String));
   const connectionCount = $("#monitoring-bot-connection-count");
-  if (connectionCount) connectionCount.textContent = connections.length + " chats";
+  if (connectionCount) connectionCount.textContent = connections.length + " chat";
   const connectionList = $("#monitoring-bot-connection-list");
-  if (connectionList) connectionList.innerHTML = connections.map(item =>
-    '<div class="rounded-xl border p-3 flex items-center justify-between gap-2" style="border-color:var(--line-soft);background:var(--surface-2);">' +
-      '<div class="min-w-0"><strong class="block text-[12px] truncate">' + esc(item.name) + '</strong><span class="text-[10px] font-mono break-all" style="color:var(--text-3);">' + esc(item.chat_id) + '</span></div>' +
-      '<button type="button" class="btn btn-sm btn-danger shrink-0" data-monitor-chat-remove="' + esc(item.chat_id) + '">Revoke</button>' +
-    '</div>'
-  ).join("") || '<p class="text-[12px]" style="color:var(--text-3);">No approved chats.</p>';
+  if (connectionList) connectionList.innerHTML = connections.map(item => {
+    const chatId = String(item.chat_id);
+    const subscribed = subscriptions.has(chatId);
+    return '<div class="mbot-list-item"><div class="mbot-list-item-main"><strong>' + esc(item.name) + '</strong><span class="mbot-chat-id">Telegram · ' + esc(chatId) + '</span></div>' +
+      '<div class="mbot-row-actions"><button type="button" class="btn btn-sm ' + (subscribed ? "btn-primary" : "") + '" data-monitor-chat-subscription="' + esc(chatId) + '" data-enabled="' + (subscribed ? "true" : "false") + '">' + (subscribed ? "Alert aktif" : "Aktifkan alert") + '</button>' +
+      '<button type="button" class="btn btn-sm btn-danger" data-monitor-chat-remove="' + esc(chatId) + '">Cabut</button></div></div>';
+  }).join("") || '<p class="mbot-empty">Belum ada chat yang dipasangkan.</p>';
+
+  const testChat = $("#monitoring-bot-test-chat");
+  if (testChat) {
+    const selected = testChat.value;
+    testChat.innerHTML = '<option value="">Pilih chat yang disetujui</option>' + connections.map(item =>
+      '<option value="' + esc(item.chat_id) + '">' + esc(item.name) + ' · ' + esc(item.chat_id) + '</option>'
+    ).join("");
+    if (connections.some(item => String(item.chat_id) === selected)) testChat.value = selected;
+    else if (connections.length === 1) testChat.value = String(connections[0].chat_id);
+  }
+  const testButton = $("#monitoring-bot-test-send");
+  if (testButton) testButton.disabled = !data.configured || !connections.length || !testChat?.value;
 }
+
 async function loadMonitoringBot() {
   if (state.monitoringBotPollTimer) { clearTimeout(state.monitoringBotPollTimer); state.monitoringBotPollTimer = null; }
   const data = await api("/api/monitoring-bot/status");
@@ -1221,7 +1261,53 @@ async function saveMonitoringBot(event) {
   try {
     await api("/api/monitoring-bot/config", {method:"POST", body:{token:input.value.trim()}});
     input.value = "";
-    toast("Dedicated Monitoring Bot connected.");
+    toast("Monitoring Bot Telegram token tersimpan dan diverifikasi.");
+    await loadMonitoringBot();
+  } catch (error) { toast(error.message, true); }
+  finally { button.disabled = false; }
+}
+
+async function saveMonitoringBotSettings(event) {
+  event.preventDefault();
+  const button = $("#monitoring-bot-settings-save");
+  const start = $("#monitoring-bot-quiet-start").value;
+  const end = $("#monitoring-bot-quiet-end").value;
+  if ($("#monitoring-bot-quiet-enabled").checked && start === end) {
+    toast("Jam mulai dan selesai tidak boleh sama.", true);
+    return;
+  }
+  const notification_settings = {
+    metrics: {
+      cpu: $("#monitoring-bot-alert-cpu").checked,
+      memory: $("#monitoring-bot-alert-memory").checked,
+      disk: $("#monitoring-bot-alert-disk").checked,
+      temperature: $("#monitoring-bot-alert-temperature").checked
+    },
+    send_recovery: $("#monitoring-bot-send-recovery").checked,
+    quiet_hours: {
+      enabled: $("#monitoring-bot-quiet-enabled").checked,
+      start,
+      end
+    }
+  };
+  button.disabled = true;
+  try {
+    await api("/api/monitoring-bot/settings", {method:"POST", body:{notification_settings}});
+    state.monitoringBotSettingsDirty = false;
+    toast("Pengaturan Monitoring Bot disimpan.");
+    await loadMonitoringBot();
+  } catch (error) { toast(error.message, true); }
+  finally { button.disabled = false; }
+}
+
+async function sendMonitoringBotTest() {
+  const button = $("#monitoring-bot-test-send");
+  const chat_id = $("#monitoring-bot-test-chat").value;
+  if (!chat_id) return;
+  button.disabled = true;
+  try {
+    await api("/api/monitoring-bot/test", {method:"POST", body:{chat_id}});
+    toast("Pesan uji Monitoring Bot berhasil dikirim ke Telegram.");
     await loadMonitoringBot();
   } catch (error) { toast(error.message, true); }
   finally { button.disabled = false; }
@@ -2450,6 +2536,20 @@ $("#ai-agent-skill-list").addEventListener("click", async event => {
   catch(error) { button.disabled=false; toast(error.message,true); }
 });
 $("#monitoring-bot-form").addEventListener("submit", saveMonitoringBot);
+$("#monitoring-bot-settings-form").addEventListener("submit", saveMonitoringBotSettings);
+$("#monitoring-bot-settings-form").addEventListener("input", () => {
+  state.monitoringBotSettingsDirty = true;
+  const status = $("#monitoring-bot-settings-status");
+  if (status) status.textContent = "Ada perubahan yang belum disimpan.";
+});
+$("#monitoring-bot-quiet-enabled").addEventListener("change", event => {
+  $("#monitoring-bot-quiet-start").disabled = !event.target.checked;
+  $("#monitoring-bot-quiet-end").disabled = !event.target.checked;
+});
+$("#monitoring-bot-test-chat").addEventListener("change", () => {
+  $("#monitoring-bot-test-send").disabled = !state.monitoringBot?.configured || !$("#monitoring-bot-test-chat").value;
+});
+$("#monitoring-bot-test-send").addEventListener("click", sendMonitoringBotTest);
 $("#monitoring-bot-toggle").addEventListener("click", async () => {
   const button=$("#monitoring-bot-toggle"); if(!state.monitoringBot?.configured)return;
   button.disabled=true;
@@ -2479,11 +2579,23 @@ $("#monitoring-bot-pairing-list").addEventListener("click", async event => {
   } catch(error) { target.disabled=false; toast(error.message,true); }
 });
 $("#monitoring-bot-connection-list").addEventListener("click", async event => {
-  const button=event.target.closest("[data-monitor-chat-remove]"); if(!button)return;
-  if(!await dialogConfirm("Revoke this Monitoring Bot chat?"))return;
-  button.disabled=true;
-  try { await api("/api/monitoring-bot/connections/"+encodeURIComponent(button.dataset.monitorChatRemove),{method:"DELETE",body:{}}); await loadMonitoringBot(); toast("Chat access revoked."); }
-  catch(error) { button.disabled=false; toast(error.message,true); }
+  const subscription=event.target.closest("[data-monitor-chat-subscription]");
+  const remove=event.target.closest("[data-monitor-chat-remove]");
+  if (subscription) {
+    subscription.disabled=true;
+    const enabled=subscription.dataset.enabled!=="true";
+    try {
+      await api("/api/monitoring-bot/connections/"+encodeURIComponent(subscription.dataset.monitorChatSubscription)+"/subscription",{method:"POST",body:{enabled}});
+      await loadMonitoringBot();
+      toast(enabled?"Notifikasi alert chat diaktifkan.":"Notifikasi alert chat dinonaktifkan.");
+    } catch(error) { subscription.disabled=false; toast(error.message,true); }
+    return;
+  }
+  if (!remove) return;
+  if (!await dialogConfirm("Cabut akses chat Monitoring Bot ini?")) return;
+  remove.disabled=true;
+  try { await api("/api/monitoring-bot/connections/"+encodeURIComponent(remove.dataset.monitorChatRemove),{method:"DELETE",body:{}}); await loadMonitoringBot(); toast("Akses chat dicabut."); }
+  catch(error) { remove.disabled=false; toast(error.message,true); }
 });
 
 $("#ai-config-form").addEventListener("submit",saveAIConfig);
