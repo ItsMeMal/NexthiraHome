@@ -29,6 +29,99 @@ MAX_PAIRINGS = 50
 MAX_CHATS = 100
 SENSOR_COOLDOWN = 15
 
+
+DEFAULT_NOTIFICATION_SETTINGS: dict[str, Any] = {
+    "metrics": {"cpu": True, "memory": True, "disk": True, "temperature": True},
+    "send_recovery": True,
+    "quiet_hours": {"enabled": False, "start": "22:00", "end": "07:00"},
+}
+
+
+def _normalise_notification_settings(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError("Notification settings must be an object.")
+    defaults = DEFAULT_NOTIFICATION_SETTINGS
+    metrics_value = value.get("metrics", {})
+    if not isinstance(metrics_value, dict):
+        raise ValueError("Metric notification settings must be an object.")
+    metrics = dict(defaults["metrics"])
+    for metric in metrics:
+        if metric in metrics_value:
+            if not isinstance(metrics_value[metric], bool):
+                raise ValueError("Metric notification switches must be true or false.")
+            metrics[metric] = metrics_value[metric]
+    send_recovery = value.get("send_recovery", defaults["send_recovery"])
+    if not isinstance(send_recovery, bool):
+        raise ValueError("Recovery notification switch must be true or false.")
+    quiet_value = value.get("quiet_hours", {})
+    if not isinstance(quiet_value, dict):
+        raise ValueError("Quiet hours settings must be an object.")
+    quiet_enabled = quiet_value.get("enabled", False)
+    if not isinstance(quiet_enabled, bool):
+        raise ValueError("Quiet hours switch must be true or false.")
+    start = str(quiet_value.get("start", defaults["quiet_hours"]["start"]))
+    end = str(quiet_value.get("end", defaults["quiet_hours"]["end"]))
+    if not re.fullmatch(r"(?:[01]\\d|2[0-3]):[0-5]\\d", start):
+        raise ValueError("Quiet hours start must use HH:MM format.")
+    if not re.fullmatch(r"(?:[01]\\d|2[0-3]):[0-5]\\d", end):
+        raise ValueError("Quiet hours end must use HH:MM format.")
+    if quiet_enabled and start == end:
+        raise ValueError("Quiet hours start and end cannot be the same.")
+    return {
+        "metrics": metrics,
+        "send_recovery": send_recovery,
+        "quiet_hours": {"enabled": quiet_enabled, "start": start, "end": end},
+    }
+
+
+def _notification_settings(data: dict[str, Any] | None = None) -> dict[str, Any]:
+    config = data if data is not None else _read_config()
+    raw = config.get("notification_settings")
+    if not isinstance(raw, dict):
+        raw = {}
+    try:
+        return _normalise_notification_settings(raw)
+    except ValueError:
+        return _normalise_notification_settings({})
+
+
+def _quiet_hours_active(settings: dict[str, Any], now: datetime | None = None) -> bool:
+    quiet = settings.get("quiet_hours") or {}
+    if not quiet.get("enabled"):
+        return False
+    current = (now or datetime.now().astimezone()).astimezone()
+    current_minute = current.hour * 60 + current.minute
+    start_hour, start_minute = (int(part) for part in str(quiet["start"]).split(":"))
+    end_hour, end_minute = (int(part) for part in str(quiet["end"]).split(":"))
+    start = start_hour * 60 + start_minute
+    end = end_hour * 60 + end_minute
+    if start < end:
+        return start <= current_minute < end
+    return current_minute >= start or current_minute < end
+
+
+def _save_notification_settings(value: Any) -> dict[str, Any]:
+    try:
+        settings = _normalise_notification_settings(value)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    data = _read_config()
+    data["notification_settings"] = settings
+    _write_config(data)
+    return settings
+
+
+def _mark_alert_delivered(alert: dict[str, Any], recipient: str) -> None:
+    try:
+        asyncio.run(monitoring_bot.mark_alert_delivered(
+            int(alert["id"]), recipient, str(alert["event_type"])
+        ))
+    except RuntimeError:
+        # The alert loop already runs inside an event loop; use its thread helper there.
+        raise
+
+
+
 _RUNTIME: dict[str, Any] = {
     "connected": False,
     "bot_username": "",
@@ -507,7 +600,19 @@ async def _alert_loop() -> None:
                         continue
                     recipient = "monitoring:telegram:" + chat_id
                     pending = await asyncio.to_thread(monitoring_bot.pending_alert_deliveries, recipient)
+                    settings = _notification_settings(data)
                     for alert in pending:
+                        metric = str(alert.get("metric") or "")
+                        is_recovery = str(alert.get("event_type") or "") == "recovered"
+                        metric_enabled = settings["metrics"].get(metric, False)
+                        if not metric_enabled or (is_recovery and not settings["send_recovery"]):
+                            await asyncio.to_thread(
+                                monitoring_bot.mark_alert_delivered,
+                                int(alert["id"]), recipient, str(alert["event_type"]),
+                            )
+                            continue
+                        if _quiet_hours_active(settings):
+                            break
                         try:
                             await _send_message(chat_id, _format_alert(alert), reply_markup=_keyboard())
                         except Exception:
@@ -597,6 +702,11 @@ def _public_status() -> dict[str, Any]:
         "pending_pairings": pairings,
         "connections": allowed,
         "subscribed_count": len(data.get("subscriptions") or []),
+        "subscriptions": [
+            str(chat_id) for chat_id in (data.get("subscriptions") or [])
+            if str(chat_id) in {item["chat_id"] for item in allowed}
+        ],
+        "notification_settings": _notification_settings(data),
     }
 
 
@@ -673,6 +783,42 @@ def build_monitoring_bot_router(
         guard(request)
         return _public_status()
 
+    @router.post("/settings")
+    async def save_settings(request: Request):
+        write_guard(request)
+        body = json_body(await request.json())
+        settings = await asyncio.to_thread(_save_notification_settings, body.get("notification_settings"))
+        return {"ok": True, "notification_settings": settings, **_public_status()}
+
+    @router.post("/test")
+    async def test_notification(request: Request):
+        write_guard(request)
+        body = json_body(await request.json())
+        chat_id = str(body.get("chat_id") or "").strip()
+        data = _read_config()
+        token = str(data.get("token") or "")
+        if not token:
+            raise HTTPException(409, "Configure the standalone Monitoring Bot token first.")
+        if chat_id not in {item["chat_id"] for item in _allowed_chats(data)}:
+            raise HTTPException(404, "Choose an approved Monitoring Bot chat.")
+        try:
+            me = await asyncio.to_thread(_telegram_api, token, "getMe", {}, 20)
+            await asyncio.to_thread(_telegram_api, token, "sendMessage", {
+                "chat_id": chat_id,
+                "text": "✅ <b>NexthiraHome Monitoring Bot test</b>\\nTelegram delivery is working. This message was sent from the Monitoring Bot configuration panel.",
+                "parse_mode": "HTML",
+                "disable_web_page_preview": True,
+            }, 20)
+        except Exception as exc:
+            detail = str(exc)
+            if token and token in detail:
+                detail = "Telegram API request failed."
+            raise HTTPException(502, "Monitoring Bot test failed: " + detail[:180]) from exc
+        _RUNTIME["connected"] = True
+        _RUNTIME["bot_username"] = str(me.get("username") or "") if isinstance(me, dict) else ""
+        _RUNTIME["last_error"] = ""
+        return {"ok": True, "bot_username": _RUNTIME["bot_username"], "chat_id": chat_id}
+
     @router.post("/config")
     async def save_config(request: Request):
         write_guard(request)
@@ -720,6 +866,19 @@ def build_monitoring_bot_router(
         data = _read_config()
         data["pending_pairings"] = [item for item in _pairings(data) if item.get("id") != pairing_id]
         _write_config(data)
+        return _public_status()
+
+    @router.post("/connections/{chat_id}/subscription")
+    async def update_subscription(chat_id: str, request: Request):
+        write_guard(request)
+        allowed_ids = {item["chat_id"] for item in _allowed_chats()}
+        if chat_id not in allowed_ids:
+            raise HTTPException(404, "Approved monitoring chat not found.")
+        body = json_body(await request.json())
+        enabled = body.get("enabled")
+        if not isinstance(enabled, bool):
+            raise HTTPException(400, "Subscription switch must be true or false.")
+        _set_subscription(chat_id, enabled)
         return _public_status()
 
     @router.delete("/connections/{chat_id}")
