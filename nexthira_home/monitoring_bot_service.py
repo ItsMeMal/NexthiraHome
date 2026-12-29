@@ -100,6 +100,15 @@ def _quiet_hours_active(settings: dict[str, Any], now: datetime | None = None) -
     return current_minute >= start or current_minute < end
 
 
+def _notification_allows_alert(alert: dict[str, Any], settings: dict[str, Any]) -> bool:
+    metric = str(alert.get("metric") or "")
+    if not settings.get("metrics", {}).get(metric, False):
+        return False
+    if str(alert.get("event_type") or "") == "recovered" and not settings.get("send_recovery", True):
+        return False
+    return True
+
+
 def _save_notification_settings(value: Any) -> dict[str, Any]:
     try:
         settings = _normalise_notification_settings(value)
@@ -109,17 +118,6 @@ def _save_notification_settings(value: Any) -> dict[str, Any]:
     data["notification_settings"] = settings
     _write_config(data)
     return settings
-
-
-def _mark_alert_delivered(alert: dict[str, Any], recipient: str) -> None:
-    try:
-        asyncio.run(monitoring_bot.mark_alert_delivered(
-            int(alert["id"]), recipient, str(alert["event_type"])
-        ))
-    except RuntimeError:
-        # The alert loop already runs inside an event loop; use its thread helper there.
-        raise
-
 
 
 _RUNTIME: dict[str, Any] = {
@@ -602,10 +600,7 @@ async def _alert_loop() -> None:
                     pending = await asyncio.to_thread(monitoring_bot.pending_alert_deliveries, recipient)
                     settings = _notification_settings(data)
                     for alert in pending:
-                        metric = str(alert.get("metric") or "")
-                        is_recovery = str(alert.get("event_type") or "") == "recovered"
-                        metric_enabled = settings["metrics"].get(metric, False)
-                        if not metric_enabled or (is_recovery and not settings["send_recovery"]):
+                        if not _notification_allows_alert(alert, settings):
                             await asyncio.to_thread(
                                 monitoring_bot.mark_alert_delivered,
                                 int(alert["id"]), recipient, str(alert["event_type"]),
@@ -701,7 +696,10 @@ def _public_status() -> dict[str, Any]:
         "paired_count": len(allowed),
         "pending_pairings": pairings,
         "connections": allowed,
-        "subscribed_count": len(data.get("subscriptions") or []),
+        "subscribed_count": len([
+            chat_id for chat_id in (data.get("subscriptions") or [])
+            if str(chat_id) in {item["chat_id"] for item in allowed}
+        ]),
         "subscriptions": [
             str(chat_id) for chat_id in (data.get("subscriptions") or [])
             if str(chat_id) in {item["chat_id"] for item in allowed}
