@@ -582,10 +582,13 @@ def _public_status() -> dict[str, Any]:
     data = _read_config()
     pairings = [_public_pairing(item) for item in _pairings(data)]
     allowed = _allowed_chats(data)
+    configured = bool(data.get("token"))
+    enabled = bool(data.get("enabled")) and configured
+    connected = bool(_RUNTIME.get("connected")) and enabled
     return {
-        "configured": bool(data.get("token")),
-        "enabled": bool(data.get("enabled")) and bool(data.get("token")),
-        "connected": bool(_RUNTIME.get("connected")),
+        "configured": configured,
+        "enabled": enabled,
+        "connected": connected,
         "bot_username": str(data.get("bot_username") or _RUNTIME.get("bot_username") or ""),
         "last_error": str(_RUNTIME.get("last_error") or ""),
         "last_update_at": str(_RUNTIME.get("last_update_at") or ""),
