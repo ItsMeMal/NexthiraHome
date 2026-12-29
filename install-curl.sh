@@ -4,8 +4,47 @@ set -Eeuo pipefail
 REPOSITORY="https://github.com/ItsMeMal/NexthiraHome.git"
 BRANCH="${NEXTHIRA_BRANCH:-main}"
 
+is_android_runtime() {
+  if [[ -n "${ANDROID_ROOT:-}" || -n "${ANDROID_DATA:-}" || -n "${ANDROID_ART_ROOT:-}" ]]; then
+    return 0
+  fi
+  local getprop_bin sdk
+  getprop_bin="$(command -v getprop 2>/dev/null || true)"
+  if [[ -x /system/bin/getprop ]]; then getprop_bin="/system/bin/getprop"; fi
+  if [[ -n "$getprop_bin" ]]; then
+    sdk="$("$getprop_bin" ro.build.version.sdk 2>/dev/null || true)"
+    [[ "$sdk" =~ ^[0-9]+$ ]] && return 0
+  fi
+  return 1
+}
+
+resolve_termux_prefix() {
+  local candidate pkg_path
+  if [[ -n "${PREFIX:-}" && "${PREFIX}" == */com.termux/files/usr && -x "${PREFIX}/bin/pkg" ]]; then
+    printf '%s' "$PREFIX"
+    return 0
+  fi
+  pkg_path="$(command -v pkg 2>/dev/null || true)"
+  if [[ "$pkg_path" == */com.termux/files/usr/bin/pkg ]]; then
+    printf '%s' "${pkg_path%/bin/pkg}"
+    return 0
+  fi
+  for candidate in /data/data/com.termux/files/usr /data/user/0/com.termux/files/usr; do
+    if [[ -x "$candidate/bin/pkg" ]]; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
 is_termux() {
-  [[ -n "${PREFIX:-}" && "$PREFIX" == *"/com.termux/files/usr" ]] && command -v pkg >/dev/null 2>&1
+  local detected_prefix
+  detected_prefix="$(resolve_termux_prefix 2>/dev/null || true)"
+  [[ -n "$detected_prefix" ]] || return 1
+  PREFIX="$detected_prefix"
+  export PREFIX
+  return 0
 }
 
 install_git_termux() {
@@ -57,6 +96,12 @@ prepare_source() {
     git clone --depth 1 --branch "$BRANCH" "$REPOSITORY" "$source_dir"
   fi
 }
+
+if is_android_runtime && ! is_termux; then
+  echo "Android detected, but a valid Termux package environment was not found."
+  echo "Refusing to run the Linux installer on Android. Install/launch Termux and run this installer there."
+  exit 1
+fi
 
 if is_termux; then
   install_git_termux
