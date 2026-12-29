@@ -20,7 +20,7 @@ from typing import Any, Callable
 
 from fastapi import APIRouter, HTTPException, Request
 
-from . import agent_runtime, app_store
+from . import agent_runtime, app_store, monitoring, os_compat
 
 CONFIG_PATH = Path(os.environ.get("NEXTHIRA_AI_CONFIG_FILE", "/etc/nexthira-home/ai.json"))
 MAX_MESSAGES = 24
@@ -537,6 +537,9 @@ def _agent_tool_definitions() -> list[dict[str, Any]]:
         tool("forget_memory", "Delete a persistent memory only when the user explicitly asks. Use its ID from search_memories.", {
             "memory_id": {"type": "integer", "minimum": 1},
         }, ["memory_id"]),
+        tool("get_host_status", "Read the latest NexthiraHome CPU, memory, disk, and temperature sample plus active alerts and thresholds. This is read-only.", {}),
+        tool("list_managed_services", "List service status through the supported init system. This is read-only and unavailable in Android Termux.", {}),
+        tool("list_installed_apps", "List NexthiraHome-managed App Store applications and their current state. This is read-only.", {}),
         tool("list_agent_skills", "List the user's enabled text-based skills.", {}),
         tool("read_agent_skill", "Read a text-based skill by its slug.", {
             "slug": {"type": "string", "maxLength": 48},
@@ -558,6 +561,31 @@ def _run_agent_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     if name == "forget_memory":
         deleted = agent_runtime.forget_memory(int(arguments.get("memory_id") or 0))
         return {"ok": deleted, "deleted": deleted, "message": "Memory deleted." if deleted else "Memory not found."}
+    if name == "get_host_status":
+        report = monitoring.read_monitoring(1)
+        samples = report.get("samples") if isinstance(report.get("samples"), list) else []
+        sample = samples[-1] if samples else monitoring.collect_sample()
+        active_alerts = [
+            {"id": item.get("id"), "metric": item.get("metric"), "value": item.get("value"),
+             "threshold": item.get("threshold"), "raised_at": item.get("ts")}
+            for item in (report.get("alerts") or []) if item.get("resolved_at") is None
+        ][:20]
+        return {
+            "ok": True,
+            "host": socket.gethostname(),
+            "metrics": sample,
+            "thresholds": report.get("thresholds") or {},
+            "active_alerts": active_alerts,
+            "uptime_seconds": max(0, int(time.time() - monitoring.psutil.boot_time())),
+        }
+    if name == "list_managed_services":
+        environment = os_compat.detect_environment()
+        capability = (environment.get("capabilities") or {}).get("service_management") or {}
+        if not capability.get("supported"):
+            return {"ok": True, "available": False, "reason": capability.get("reason") or "No supported service manager."}
+        return {"ok": True, "available": True, "services": os_compat.list_services()[:40]}
+    if name == "list_installed_apps":
+        return {"ok": True, "apps": app_store.installed_apps()[:50]}
     if name == "list_agent_skills":
         return {"ok": True, "skills": agent_runtime.list_skills(enabled_only=True)}
     if name == "read_agent_skill":
