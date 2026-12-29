@@ -120,7 +120,7 @@ jobs:
           for (const id of ["monitoring-bot-card", "monitoring-bot-form", "monitoring-bot-settings-form", "monitoring-bot-test-chat", "monitoring-bot-test-send", "monitoring-bot-pairing-list", "ai-agent-workspace", "ai-agent-memory-form", "ai-agent-skill-form"]) {
             if (!html.includes('id="' + id + '"')) throw new Error("Monitoring Bot or AI Agent UI " + id + " is missing");
           }
-          if (!js.includes('api("/api/monitoring-bot/status")') || !js.includes('api("/api/monitoring-bot/settings")') || !js.includes('api("/api/monitoring-bot/test")') || !js.includes('api("/api/ai/agent/memories")') || !js.includes('api("/api/ai/agent/skills")')) throw new Error("Monitoring Bot or AI Agent dashboard actions are missing");
+          if (!js.includes('api("/api/monitoring-bot/status")') || !js.includes('api("/api/monitoring-bot/settings"') || !js.includes('api("/api/monitoring-bot/test"') || !js.includes('api("/api/ai/agent/memories")') || !js.includes('api("/api/ai/agent/skills")')) throw new Error("Monitoring Bot or AI Agent dashboard actions are missing");
           for (const route of ['/settings', '/test', '/connections/{chat_id}/subscription']) {
             if (!monitorBot.includes(route)) throw new Error("Monitoring Bot configuration route " + route + " is missing");
           }
