@@ -803,7 +803,7 @@ def build_monitoring_bot_router(
             me = await asyncio.to_thread(_telegram_api, token, "getMe", {}, 20)
             await asyncio.to_thread(_telegram_api, token, "sendMessage", {
                 "chat_id": chat_id,
-                "text": "✅ <b>NexthiraHome Monitoring Bot test</b>\\nTelegram delivery is working. This message was sent from the Monitoring Bot configuration panel.",
+                "text": "✅ <b>NexthiraHome Monitoring Bot test</b>" + chr(10) + "Telegram delivery is working. This message was sent from the Monitoring Bot configuration panel.",
                 "parse_mode": "HTML",
                 "disable_web_page_preview": True,
             }, 20)
