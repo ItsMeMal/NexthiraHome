@@ -8,6 +8,7 @@ import shlex
 import shutil
 import socket
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ from . import os_compat
 _DATA_DIR = Path(os.environ.get("NEXTHIRA_DATA_DIR", str(Path.home() / ".local/share/nexthira-home")))
 SETTINGS_FILE = Path(os.environ.get("NEXTHIRA_MOBILE_SETTINGS_FILE", str(_DATA_DIR / "mobile-settings.json")))
 BOOT_SCRIPT = Path(os.environ.get("NEXTHIRA_TERMUX_BOOT_SCRIPT", str(Path.home() / ".termux/boot/nexthira-home")))
+THERMAL_ROOT = Path(os.environ.get("NEXTHIRA_ANDROID_THERMAL_ROOT", "/sys/class/thermal"))
 LOCAL_HOST = "127.0.0.1"
 WIFI_INTERFACE_PREFIXES = ("wlan", "swlan", "ap", "eth", "en")
 
@@ -161,7 +163,207 @@ def read_battery_status() -> dict[str, Any]:
         "technology": str(raw.get("technology") or "—")[:40],
         "cycle_count": int(cycle) if cycle is not None and 0 <= cycle <= 100000 else None,
         "present": raw.get("present") if isinstance(raw.get("present"), bool) else None,
+        "plugged": str(raw.get("plugged") or "—")[:40],
+        "technology": str(raw.get("technology") or "—")[:40],
     }
+
+
+def _termux_json_command(command_name: str, args: list[str], timeout: int = 8) -> tuple[Any | None, str | None]:
+    executable = shutil.which(command_name)
+    if not executable:
+        return None, "Install paket termux-api dan aplikasi pendamping Termux:API yang cocok."
+    try:
+        result = subprocess.run(
+            [executable, *args], capture_output=True, text=True, timeout=timeout, check=False
+        )
+    except subprocess.TimeoutExpired:
+        return None, f"{command_name} tidak merespons dalam {timeout} detik."
+    except OSError as exc:
+        return None, f"Gagal menjalankan {command_name}: {exc}"
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or f"{command_name} gagal.").strip()
+        return None, detail[:240]
+    try:
+        payload = json.loads(result.stdout)
+    except (TypeError, json.JSONDecodeError):
+        return None, f"{command_name} mengembalikan JSON yang tidak valid."
+    if isinstance(payload, dict):
+        api_error = payload.get("error") or payload.get("API_ERROR")
+        if api_error:
+            return None, str(api_error)[:240]
+    return payload, None
+
+
+def _sensor_payload_items(payload: Any) -> list[Any]:
+    if isinstance(payload, list):
+        return payload
+    if not isinstance(payload, dict):
+        return []
+    for key in ("sensors", "data", "results", "result"):
+        nested = payload.get(key)
+        if isinstance(nested, list):
+            return nested
+        if isinstance(nested, dict):
+            return [
+                ({"name": name, **value} if isinstance(value, dict) else {"name": name, "values": value})
+                for name, value in nested.items()
+            ]
+    if any(key in payload for key in ("name", "sensorName", "stringType", "values", "value")):
+        return [payload]
+    items = []
+    for name, value in payload.items():
+        if isinstance(value, dict):
+            item = dict(value)
+            item.setdefault("name", name)
+        else:
+            item = {"name": name, "values": value}
+        items.append(item)
+    return items
+
+
+def _sensor_name(item: Any) -> str:
+    if isinstance(item, str):
+        return item[:120]
+    if not isinstance(item, dict):
+        return "Unknown sensor"
+    value = item.get("name") or item.get("sensorName") or item.get("stringType") or item.get("type")
+    return str(value or "Unknown sensor")[:120]
+
+
+def _sensor_unit(name: str) -> str:
+    value = name.lower()
+    if any(key in value for key in ("accelerometer", "linear acceleration", "gravity")):
+        return "m/s²"
+    if "gyroscope" in value or "gyro" in value:
+        return "rad/s"
+    if "magnetic" in value or "magnetometer" in value:
+        return "µT"
+    if "pressure" in value or "barometer" in value:
+        return "hPa"
+    if "light" in value or "illuminance" in value:
+        return "lx"
+    if "proximity" in value:
+        return "cm"
+    if "humidity" in value:
+        return "%"
+    if "temperature" in value:
+        return "°C"
+    if "orientation" in value or "rotation" in value:
+        return "° / unitless"
+    if "step" in value:
+        return "steps"
+    if "heart" in value:
+        return "bpm"
+    return ""
+
+
+def _normalize_sensor_inventory_item(item: Any) -> dict[str, Any] | None:
+    if isinstance(item, str):
+        return {"name": item[:120], "vendor": "", "sensor_type": "", "resolution": None, "power_ma": None, "min_delay_us": None, "max_delay_us": None}
+    if not isinstance(item, dict):
+        return None
+    name = _sensor_name(item)
+    if name == "Unknown sensor":
+        return None
+    def numeric(*keys: str) -> float | None:
+        for key in keys:
+            result = _number(item.get(key))
+            if result is not None:
+                return result
+        return None
+    return {
+        "name": name,
+        "vendor": str(item.get("vendor") or "")[:100],
+        "sensor_type": str(item.get("stringType") or item.get("type") or "")[:80],
+        "resolution": numeric("resolution"),
+        "power_ma": numeric("power"),
+        "min_delay_us": numeric("minDelay", "min_delay"),
+        "max_delay_us": numeric("maxDelay", "max_delay"),
+    }
+
+
+def read_device_sensor_inventory() -> dict[str, Any]:
+    payload, error = _termux_json_command("termux-sensor", ["-l"])
+    if error:
+        return {"available": False, "count": 0, "sensors": [], "message": error}
+    sensors = []
+    for item in _sensor_payload_items(payload):
+        normalized = _normalize_sensor_inventory_item(item)
+        if normalized:
+            sensors.append(normalized)
+    return {
+        "available": True,
+        "source": "Android SensorManager via Termux:API",
+        "count": len(sensors),
+        "sensors": sensors,
+        "message": "" if sensors else "Android tidak melaporkan sensor yang dapat dibaca.",
+    }
+
+
+def _normalize_sensor_reading(item: Any) -> dict[str, Any] | None:
+    if not isinstance(item, dict):
+        return None
+    name = _sensor_name(item)
+    raw_values = item.get("values", item.get("value", item.get("data")))
+    if isinstance(raw_values, dict):
+        raw_values = list(raw_values.values())
+    elif not isinstance(raw_values, list):
+        raw_values = [raw_values] if raw_values is not None else []
+    values = []
+    for value in raw_values[:8]:
+        number = _number(value)
+        if number is not None:
+            values.append(round(number, 6))
+    if not values:
+        return None
+    accuracy = item.get("accuracy")
+    if isinstance(accuracy, (str, int, float)) and not isinstance(accuracy, bool):
+        accuracy = str(accuracy)[:32]
+    else:
+        accuracy = None
+    return {"name": name, "values": values, "unit": _sensor_unit(name), "accuracy": accuracy}
+
+
+def read_device_sensor_sample() -> dict[str, Any]:
+    # A one-shot sample is requested only after the user presses the dashboard button.
+    # Termux warns that continuously listening to all sensors can affect battery life.
+    payload, error = _termux_json_command("termux-sensor", ["-a", "-n", "1"], timeout=15)
+    if error:
+        return {"available": False, "count": 0, "sensors": [], "message": error}
+    readings = []
+    for item in _sensor_payload_items(payload):
+        normalized = _normalize_sensor_reading(item)
+        if normalized:
+            readings.append(normalized)
+    return {
+        "available": True,
+        "source": "Termux:API",
+        "sampled_at": time.time(),
+        "count": len(readings),
+        "sensors": readings,
+        "message": "" if readings else "Sensor belum mengirim data pada pemindaian ini.",
+    }
+
+
+def read_android_thermal_zones() -> list[dict[str, Any]]:
+    zones = []
+    try:
+        paths = sorted(THERMAL_ROOT.glob("thermal_zone*"))
+    except OSError:
+        return zones
+    for zone in paths:
+        try:
+            kind = (zone / "type").read_text(encoding="utf-8", errors="replace").strip() or zone.name
+            raw = _number((zone / "temp").read_text(encoding="utf-8", errors="replace").strip())
+        except OSError:
+            continue
+        if raw is None:
+            continue
+        temperature = raw / 1000 if abs(raw) > 1000 else raw
+        if not -40 <= temperature <= 150:
+            continue
+        zones.append({"name": kind[:100], "temperature_c": round(temperature, 1)})
+    return zones
 
 
 def configure_boot_autostart(enabled: Any, wake_lock: Any = False) -> dict[str, Any]:
@@ -249,7 +451,10 @@ def get_mobile_status() -> dict[str, Any]:
         "wake_lock_enabled": boot_enabled and "termux-wake-lock" in boot_text,
         "boot_script": str(BOOT_SCRIPT),
         "battery": read_battery_status(),
+        "hardware_sensors": read_device_sensor_inventory(),
+        "thermal_zones": read_android_thermal_zones(),
         "termux_api_command_available": bool(shutil.which("termux-battery-status")),
+        "termux_sensor_command_available": bool(shutil.which("termux-sensor")),
     }
 
 
@@ -266,6 +471,11 @@ def build_mobile_router(
     async def mobile_status(request: Request):
         require_auth(request)
         return await asyncio.to_thread(get_mobile_status)
+
+    @router.get("/sensors")
+    async def mobile_sensor_sample(request: Request):
+        require_auth(request)
+        return await asyncio.to_thread(read_device_sensor_sample)
 
     @router.post("/network")
     async def mobile_network(request: Request):
