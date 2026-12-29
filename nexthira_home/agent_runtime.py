@@ -132,7 +132,7 @@ def forget_memory(memory_id: int) -> bool:
 
 
 def _slugify(value: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", str(value or "").strip().lower()).strip("-")
+    slug = str(value or "").strip().lower()
     if not _SLUG.fullmatch(slug):
         raise ValueError("Skill ID must be 2–48 characters and use lowercase letters, numbers, and hyphens.")
     return slug
