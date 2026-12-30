@@ -95,6 +95,12 @@ The current tool surface includes curated App Store discovery and approval-gated
 
 ## Service management
 
+On systemd hosts, each web terminal session runs in its own transient
+`nexthira-terminals.slice` scope. Commands and background daemons launched from
+the terminal therefore do not become children of `nexthira-home.service` and are
+not killed when the dashboard is restarted. Use dedicated systemd service units
+for daemons that must start automatically after a host reboot.
+
 On systemd hosts:
 
     sudo systemctl status nexthira-home
