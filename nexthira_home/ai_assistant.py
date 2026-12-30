@@ -941,7 +941,7 @@ def _agent_tool_definitions() -> list[dict[str, Any]]:
             "app_id": {"type": "string", "enum": list(app_store.APP_CATALOG.keys())},
             "port": {"type": "integer", "minimum": 1024, "maximum": 65535},
         }, ["app_id"]),
-        tool("prepare_shell_execution", "Prepare a shell command or deployment script only when the user explicitly asks you to run/deploy/install/build/update something on this host. This does not execute anything. The dashboard shows the exact command and requires a separate user approval click. Never use it to inspect secrets, credentials, private keys, or .env files.", {
+        tool("prepare_shell_execution", "Prepare a shell command or deployment script when the current user message gives a clear action request such as deploy, install, run, update, or restart; a concise imperative like \"Deploy\" is sufficient, so do not demand a magic phrase or extra target keyword. This creates a preview only and never executes anything. The dashboard shows the exact command and requires a separate user approval click. Use a non-destructive deployment plan, preserve existing data, and never inspect secrets, credentials, private keys, or .env files.", {
             "command": {"type": "string", "minLength": 1, "maxLength": SHELL_MAX_COMMAND_CHARS, "description": "Exact shell command or multi-line script to run after dashboard approval."},
             "cwd": {"type": "string", "maxLength": 1024, "description": "Absolute existing working directory. Defaults to the NexthiraHome service user's home directory."},
             "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": SHELL_MAX_TIMEOUT_SECONDS, "description": "Maximum execution duration. Defaults to 300 seconds."},
@@ -1022,6 +1022,7 @@ def _explicit_agent_write_request(messages: list[dict[str, Any]], tool_name: str
         if re.match(
             r"^(?:how\b|what\b|when\b|where\b|who\b|which\b|bagaimana\b|gimana\b|cara\b|apa\b|why\b|kenapa\b|"
             r"should\s+i\b|should\s+we\b|can\s+i\b|could\s+i\b|do\s+you\s+know\b|do\s+you\s+think\b|"
+            r"can\s+you\s+(?:tell\s+me|explain)\b|could\s+you\s+(?:tell\s+me|explain)\b|"
             r"tell\s+me\s+how\b|show\s+me\s+how\b|apakah\s+(?:sebaiknya|perlu|harus)\b)",
             text,
         ):
