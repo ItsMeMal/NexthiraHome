@@ -6,7 +6,7 @@
     ["Mengunggah…","Uploading…"],
     ["Tanyakan sesuatu tentang homelab kamu...","Ask something about your homelab..."],
     ["Tulis pesan atau lampirkan file...","Write a message or attach a file..."],
-    ["Maksimal 5 file per pesan · 8 MB per file. PDF, Office, teks/kode, dan gambar.","Up to 5 files per message · 8 MB per file. PDF, Office, text/code, and images."],
+    ["Maksimal 5 file per pesan · 8 MB per file. PDF, Office, teks/kode, dan gambar. PDF hasil scan tanpa teks belum didukung.","Up to 5 files per message · 8 MB per file. PDF, Office, text/code, and images. Scanned PDFs without a text layer are not supported yet."],
     ["file siap dilampirkan.","files ready to attach."],
     ["Gagal membaca file ","Could not read file "],
     ["Format file tidak dapat dibaca: ","Could not read file format: "],
