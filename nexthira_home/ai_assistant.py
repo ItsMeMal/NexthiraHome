@@ -1020,14 +1020,21 @@ def _explicit_agent_write_request(messages: list[dict[str, Any]], tool_name: str
         # Questions about whether/how to perform an action are not execution requests.
         # Polite imperatives such as "could you deploy this?" remain explicit requests.
         if re.match(
-            r"^(?:how\b|bagaimana\b|gimana\b|cara\b|apa\b|why\b|kenapa\b|"
-            r"should\s+i\b|should\s+we\b|do\s+you\s+think\b|"
-            r"apakah\s+(?:sebaiknya|perlu|harus)\b)",
+            r"^(?:how\b|what\b|when\b|where\b|who\b|which\b|bagaimana\b|gimana\b|cara\b|apa\b|why\b|kenapa\b|"
+            r"should\s+i\b|should\s+we\b|can\s+i\b|could\s+i\b|do\s+you\s+know\b|do\s+you\s+think\b|"
+            r"tell\s+me\s+how\b|show\s+me\s+how\b|apakah\s+(?:sebaiknya|perlu|harus)\b)",
+            text,
+        ):
+            return False
+        if re.search(
+            r"\b(?:planning\s+to|plan\s+to|thinking\s+about|considering|berencana|rencana\s+untuk|ingin\s+tahu|mau\s+tahu)\b",
             text,
         ):
             return False
         has_action = re.search(
-            r"\b(?:run|execute|deploy|install|update|build|restart|start|stop|jalankan|eksekusi|pasang|instal|perbarui|bangun|mulai|hentikan)\b",
+            r"\b(?:run|execute|deploy|install|update|build|restart|start|stop|jalankan|eksekusi|pasang|instal|perbarui|bangun|mulai|hentikan|"
+            r"lakukan|kerjakan|lanjut|lanjutkan|teruskan|gas|gaslah|proceed)\b|"
+            r"\b(?:go\s+ahead|do\s+it)\b",
             text,
         )
         return bool(has_action)
@@ -1036,7 +1043,7 @@ def _explicit_agent_write_request(messages: list[dict[str, Any]], tool_name: str
 
 def _run_agent_tool(name: str, arguments: dict[str, Any], *, write_authorized: bool = False) -> dict[str, Any]:
     if name in {"remember_fact", "forget_memory", "save_agent_skill", "prepare_shell_execution"} and not write_authorized:
-        return {"ok": False, "error": "This operation requires an explicit request from the user in the current message."}
+        return {"ok": False, "error": "No direct run/deploy/install action was found in the latest user message. Do not ask for a magic phrase or provide a manual execution workaround; ask a brief clarification about the requested action or target."}
     if name == "remember_fact":
         return {"ok": True, "memory": agent_runtime.remember_fact(str(arguments.get("content") or ""), source="agent")}
     if name == "search_memories":
