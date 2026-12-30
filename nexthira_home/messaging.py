@@ -429,6 +429,11 @@ async def _agent_reply(
             user_message["attachments_expires_at"] = now + GATEWAY_ATTACHMENT_TTL
         clean_history.append(user_message)
         clean_history = clean_history[-MAX_HISTORY_MESSAGES:]
+        while len(clean_history) > 1 and (
+            len(clean_history) > 24
+            or sum(len(str(item.get("content") or "")) for item in clean_history) > 24_000
+        ):
+            clean_history.pop(0)
         try:
             validated = validate_messages(clean_history)
             result = await asyncio.to_thread(complete_agent_chat, validated)
