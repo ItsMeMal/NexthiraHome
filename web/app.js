@@ -1,6 +1,6 @@
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
-const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL", proxmoxMonitoring: null, proxmoxSnapshotTarget: null, fileEditor: null, aiMessages: [], aiConfig: null, aiBusy: false, aiProviders: [], aiGatewayKeys: [], aiDeployments: [], aiGatewayNewKey: "", messaging: null, messagingPollTimer: null, monitoringBot: null, monitoringBotPollTimer: null, monitoringBotSettingsDirty: false, aiAgentWorkspace: null };
+const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL", proxmoxMonitoring: null, proxmoxSnapshotTarget: null, fileEditor: null, aiMessages: [], aiConfig: null, aiBusy: false, aiProviders: [], aiGatewayKeys: [], aiDeployments: [], aiShellCommands: [], aiGatewayNewKey: "", messaging: null, messagingPollTimer: null, monitoringBot: null, monitoringBotPollTimer: null, monitoringBotSettingsDirty: false, aiAgentWorkspace: null };
 
 function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
 
@@ -643,7 +643,8 @@ function renderAIChat() {
     return '<div class="ai-message '+(user?"user":"assistant")+'"><span class="ai-message-label">'+(user?"Kamu":"Nexthira AI")+'</span><div class="ai-message-body">'+esc(message.content)+'</div></div>';
   });
   const proposals = state.aiDeployments.map(item => '<div class="rounded-xl border p-3 space-y-2" style="border-color:var(--line-soft);background:var(--surface-2);"><div class="flex items-center justify-between gap-2"><strong class="text-[12px]">Proposal deploy: '+esc(item.name)+'</strong><span class="pill pill-warn">Menunggu persetujuan</span></div><p class="text-[11px]" style="color:var(--text-2);">'+esc(item.description)+'</p><div class="text-[11px] font-mono" style="color:var(--text-3);">App: '+esc(item.app_id)+' · Port: '+esc(item.port)+' · Data: '+esc(item.storage)+'</div><button type="button" class="btn btn-primary btn-sm" data-ai-deploy-approve="'+esc(item.id)+'">Setujui & deploy</button><p class="text-[10px]" style="color:var(--text-3);">Proposal kedaluwarsa otomatis setelah 15 menit.</p></div>').join("");
-  target.innerHTML = (rows.join("") || '<div class="ai-chat-empty"><strong>Asisten homelab siap membantu.</strong><span>Tanyakan Docker, Linux, Proxmox, jaringan, atau konfigurasi server.</span></div>') + proposals;
+  const shellProposals = state.aiShellCommands.map(item => '<div class="rounded-xl border p-4 space-y-3" style="border-color:var(--warn);background:var(--surface-2);"><div class="flex flex-wrap items-center justify-between gap-2"><strong class="text-[12px]">Permintaan eksekusi shell</strong><span class="pill pill-warn">Menunggu persetujuan</span></div><div><p class="text-[10px] font-semibold mb-1" style="color:var(--text-3);">COMMAND</p><pre class="font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words rounded-xl p-3 overflow-auto max-h-64" style="background:var(--bg);color:var(--text);">'+esc(item.command)+'</pre></div><div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10px]" style="color:var(--text-2);"><div><strong>Working directory</strong><p class="font-mono break-all">'+esc(item.cwd)+'</p></div><div><strong>Timeout</strong><p>'+esc(item.timeout_seconds)+' seconds</p></div></div><p class="text-[10px] leading-relaxed" style="color:var(--warn);">Command akan berjalan dengan permission OS milik service NexthiraHome. Pada instalasi systemd, service berjalan sebagai root. Periksa command sebelum menyetujui.</p><div class="flex flex-wrap justify-end gap-2"><button type="button" class="btn btn-sm" data-ai-shell-reject="'+esc(item.id)+'">Tolak</button><button type="button" class="btn btn-primary btn-sm" data-ai-shell-approve="'+esc(item.id)+'">Setujui & jalankan command</button></div><p class="text-[10px]" style="color:var(--text-3);">Persetujuan berlaku untuk command ini saja. Proposal kedaluwarsa dalam 15 menit.</p></div>').join("");
+  target.innerHTML = (rows.join("") || '<div class="ai-chat-empty"><strong>Asisten homelab siap membantu.</strong><span>Tanyakan Docker, Linux, Proxmox, jaringan, atau konfigurasi server.</span></div>') + proposals + shellProposals;
   target.scrollTop = target.scrollHeight;
 }
 
@@ -772,6 +773,11 @@ async function runMessagingAction(path, successMessage) {
   } catch (error) { toast(error.message, true); }
 }
 
+async function loadAgentShellCommands() {
+  const result = await api("/api/ai/agent/shell/pending");
+  state.aiShellCommands = result.pending || [];
+  renderAIChat();
+}
 async function loadAI() {
   const config = await api("/api/ai/config");
   state.aiConfig = config;
@@ -783,6 +789,7 @@ async function loadAI() {
   $("#ai-status").className = "pill " + (config.configured ? "pill-ok" : "pill-warn");
   await loadAIGateway();
   await loadAgentWorkspace();
+  await loadAgentShellCommands();
   await loadMessaging();
 }
 async function saveAIConfig(event) {
@@ -813,6 +820,7 @@ async function sendAIMessage(event) {
     const result = await api("/api/ai/chat",{method:"POST",body:{messages:state.aiMessages}});
     state.aiMessages.push({role:"assistant",content:result.message});
     (result.pending_deployments||[]).forEach(item=>{if(!state.aiDeployments.some(existing=>existing.id===item.id))state.aiDeployments.push(item);});
+    (result.pending_shell_commands||[]).forEach(item=>{if(!state.aiShellCommands.some(existing=>existing.id===item.id))state.aiShellCommands.push(item);});
     $("#ai-status").textContent = "Terhubung · " + (result.model || state.aiConfig.model);
     $("#ai-status").className = "pill pill-ok";
   } catch(error) {
@@ -2693,6 +2701,35 @@ $("#messaging-connection-list").addEventListener("click", async event => {
   } catch (error) { remove.disabled = false; toast(error.message, true); }
 });
 $("#ai-chat-messages").addEventListener("click",async event=>{
+  const shellApprove=event.target.closest("[data-ai-shell-approve]");
+  const shellReject=event.target.closest("[data-ai-shell-reject]");
+  if (shellApprove) {
+    const item=state.aiShellCommands.find(row=>row.id===shellApprove.dataset.aiShellApprove);
+    if (!item) return;
+    if (!await dialogConfirm("Jalankan command berikut dengan permission OS service NexthiraHome? Pada instalasi systemd, ini berarti root.\n\n"+item.command+"\n\nDirektori: "+item.cwd)) return;
+    shellApprove.disabled=true; shellApprove.textContent="Menjalankan…";
+    try {
+      const result=await api("/api/ai/agent/shell/"+encodeURIComponent(item.id)+"/approve",{method:"POST",body:{}});
+      const operation=result.operation||{};
+      state.aiShellCommands=state.aiShellCommands.filter(row=>row.id!==item.id);
+      const status=operation.ok?"Selesai":"Gagal";
+      const output=[operation.stdout,operation.stderr].filter(Boolean).join("\n");
+      state.aiMessages.push({role:"assistant",content:"Eksekusi shell: "+status+" · exit code "+operation.exit_code+" · "+operation.duration_seconds+" detik\nDirektori: "+operation.cwd+"\n\n$ "+operation.command+(output?"\n\n"+output:"\n\nTidak ada output.")+(operation.timed_out?"\n\nCommand melewati batas waktu.":"")});
+      renderAIChat();
+      toast(operation.ok?"Command selesai.":"Command gagal; periksa output.",!operation.ok);
+    } catch(error) { shellApprove.disabled=false; shellApprove.textContent="Setujui & jalankan command"; toast(error.message,true); }
+    return;
+  }
+  if (shellReject) {
+    shellReject.disabled=true;
+    try {
+      await api("/api/ai/agent/shell/"+encodeURIComponent(shellReject.dataset.aiShellReject),{method:"DELETE",body:{}});
+      state.aiShellCommands=state.aiShellCommands.filter(row=>row.id!==shellReject.dataset.aiShellReject);
+      state.aiMessages.push({role:"assistant",content:"Permintaan eksekusi shell ditolak. Tidak ada command yang dijalankan."});
+      renderAIChat();
+    } catch(error) { shellReject.disabled=false; toast(error.message,true); }
+    return;
+  }
   const approve=event.target.closest("[data-ai-deploy-approve]");if(!approve)return;
   approve.disabled=true;approve.textContent="Memulai deployment…";
   try{
