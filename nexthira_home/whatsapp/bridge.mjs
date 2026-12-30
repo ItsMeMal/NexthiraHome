@@ -107,17 +107,25 @@ async function connect() {
             attachment_error = "Attachments are limited to 8 MB each.";
           } else {
             try {
-              const downloaded = await downloadMediaMessage(
+              const stream = await downloadMediaMessage(
                 message,
-                "buffer",
+                "stream",
                 {},
                 { logger, reuploadRequest: socket.updateMediaMessage }
               );
-              const buffer = Buffer.from(downloaded || []);
-              if (!buffer.length || buffer.length > MAX_MEDIA_BYTES) {
-                throw new Error("The WhatsApp attachment is empty or exceeds 8 MB.");
+              const chunks = [];
+              let totalBytes = 0;
+              for await (const chunk of stream) {
+                const bufferChunk = Buffer.from(chunk);
+                totalBytes += bufferChunk.length;
+                if (totalBytes > MAX_MEDIA_BYTES) {
+                  stream.destroy();
+                  throw new Error("The WhatsApp attachment exceeds 8 MB.");
+                }
+                chunks.push(bufferChunk);
               }
-              attachment = { name, data: buffer.toString("base64") };
+              if (!totalBytes) throw new Error("The WhatsApp attachment is empty.");
+              attachment = { name, data: Buffer.concat(chunks, totalBytes).toString("base64") };
             } catch (_) {
               attachment_error = "Could not download the WhatsApp attachment.";
             }
