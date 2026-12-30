@@ -1023,7 +1023,7 @@ def build_app_store_router(
         catalog = []
         installed_ids = {item["id"] for item in installed_apps()} if runtime["running"] else set()
         for app_id, app in all_apps().items():
-            item = {key: value for key, value in app.items() if key not in {"mounts", "environment"}}
+            item = {key: value for key, value in app.items() if key not in {"mounts", "environment", "command", "generated_environment"}}
             item.update({"id": app_id, **app_compatibility(app_id, architecture), "installed": app_id in installed_ids})
             catalog.append(item)
         return {
