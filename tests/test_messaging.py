@@ -156,7 +156,7 @@ class MessagingTests(unittest.TestCase):
 
         class FakeStdout:
             def __init__(self):
-                self.lines = [(json.dumps(event) + "\\n").encode("utf-8"), b""]
+                self.lines = [(json.dumps(event) + "\n").encode("utf-8"), b""]
             async def readline(self):
                 return self.lines.pop(0)
 
