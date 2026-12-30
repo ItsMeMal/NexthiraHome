@@ -7,7 +7,6 @@ import pino from "pino";
 
 process.umask(0o077);
 
-const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
 const logger = pino({ level: "silent" });
 
 const authDir = path.resolve(process.argv[2] || "./auth");
@@ -97,38 +96,24 @@ async function connect() {
         let attachment = null;
         let attachment_error = "";
         if (media) {
-          const mime = String(media.mimetype || (image ? "image/jpeg" : "")).split(";")[0].toLowerCase();
-          const extension = mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
-          const name = image
-            ? "whatsapp-image." + extension
-            : String(document.fileName || "whatsapp-document.txt").replace(/[\\/]/g, "_").slice(0, 180);
-          const advertisedSize = Number(media.fileLength || 0);
-          if (advertisedSize > MAX_MEDIA_BYTES) {
-            attachment_error = "Attachments are limited to 8 MB each.";
-          } else {
-            try {
-              const stream = await downloadMediaMessage(
-                message,
-                "stream",
-                {},
-                { logger, reuploadRequest: socket.updateMediaMessage }
-              );
-              const chunks = [];
-              let totalBytes = 0;
-              for await (const chunk of stream) {
-                const bufferChunk = Buffer.from(chunk);
-                totalBytes += bufferChunk.length;
-                if (totalBytes > MAX_MEDIA_BYTES) {
-                  stream.destroy();
-                  throw new Error("The WhatsApp attachment exceeds 8 MB.");
-                }
-                chunks.push(bufferChunk);
-              }
-              if (!totalBytes) throw new Error("The WhatsApp attachment is empty.");
-              attachment = { name, data: Buffer.concat(chunks, totalBytes).toString("base64") };
-            } catch (_) {
-              attachment_error = "Could not download the WhatsApp attachment.";
+          try {
+            const stream = await downloadMediaMessage(
+              message,
+              "stream",
+              {},
+              { logger, reuploadRequest: socket.updateMediaMessage }
+            );
+            const chunks = [];
+            let totalBytes = 0;
+            for await (const chunk of stream) {
+              const bufferChunk = Buffer.from(chunk);
+              totalBytes += bufferChunk.length;
+              chunks.push(bufferChunk);
             }
+            if (!totalBytes) throw new Error("The WhatsApp attachment is empty.");
+            attachment = { name, data: Buffer.concat(chunks, totalBytes).toString("base64") };
+          } catch (_) {
+            attachment_error = "Could not download the WhatsApp attachment.";
           }
         }
         if ((!text || typeof text !== "string" || !text.trim()) && !attachment && !attachment_error) continue;

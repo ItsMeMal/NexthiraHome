@@ -31,8 +31,6 @@ MAX_PENDING_PAIRINGS = 50
 MAX_ALLOWED_CHATS = 100
 PAIRING_TTL = 60 * 60
 SESSION_LIMIT = 50
-MAX_MESSAGING_ATTACHMENT_BYTES = 8 * 1024 * 1024
-MAX_MESSAGING_EVENT_LINE_BYTES = 12 * 1024 * 1024
 GATEWAY_ATTACHMENT_TTL = 30 * 60
 
 _TELEGRAM_RUNTIME: dict[str, Any] = {
@@ -272,8 +270,6 @@ def _safe_attachment_name(value: Any, fallback: str) -> str:
 def _prepare_gateway_attachment(name: str, raw: bytes) -> dict[str, Any]:
     if not isinstance(raw, bytes) or not raw:
         raise RuntimeError("The attachment is empty.")
-    if len(raw) > MAX_MESSAGING_ATTACHMENT_BYTES:
-        raise RuntimeError("Attachments are limited to 8 MB each.")
     from .ai_assistant import prepare_agent_attachment
 
     try:
@@ -315,9 +311,6 @@ def _download_telegram_file(token: str, file_id: str) -> bytes:
         or len(file_path) > 400
     ):
         raise RuntimeError("Telegram did not return a valid attachment path.")
-    file_size = int(info.get("file_size") or 0)
-    if file_size > MAX_MESSAGING_ATTACHMENT_BYTES:
-        raise RuntimeError("Attachments are limited to 8 MB each.")
     url = (
         "https://api.telegram.org/file/bot"
         + urllib.parse.quote(token, safe=":")
@@ -327,11 +320,11 @@ def _download_telegram_file(token: str, file_id: str) -> bytes:
     request = urllib.request.Request(url, headers={"Accept": "application/octet-stream"})
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
-            raw = response.read(MAX_MESSAGING_ATTACHMENT_BYTES + 1)
+            raw = response.read()
     except Exception as exc:
         raise RuntimeError("Could not download the Telegram attachment.") from exc
-    if not raw or len(raw) > MAX_MESSAGING_ATTACHMENT_BYTES:
-        raise RuntimeError("The Telegram attachment is empty or exceeds 8 MB.")
+    if not raw:
+        raise RuntimeError("The Telegram attachment is empty.")
     return raw
 
 
@@ -552,8 +545,6 @@ async def _handle_telegram_update(update: dict[str, Any]) -> None:
     attachment_error = ""
     if media:
         try:
-            if media["size"] > MAX_MESSAGING_ATTACHMENT_BYTES:
-                raise RuntimeError("Attachments are limited to 8 MB each.")
             raw = await asyncio.to_thread(_download_telegram_file, str(_read_config().get("telegram_token") or ""), media["file_id"])
             attachment = await asyncio.to_thread(_prepare_gateway_attachment, media["name"], raw)
             attachments.append(attachment)
@@ -644,18 +635,15 @@ async def _bridge_write(payload: dict[str, Any]) -> None:
 async def _read_whatsapp_events(process: asyncio.subprocess.Process) -> None:
     if process.stdout is None:
         return
-    while True:
-        line = await process.stdout.readline()
-        if not line:
-            return
-        if len(line) > MAX_MESSAGING_EVENT_LINE_BYTES:
-            continue
+    buffer = bytearray()
+
+    async def handle_line(line: bytes) -> None:
         try:
             event = json.loads(line.decode("utf-8", "replace"))
         except ValueError:
-            continue
+            return
         if not isinstance(event, dict):
-            continue
+            return
         kind = event.get("event")
         if kind == "qr":
             _WHATSAPP_RUNTIME["qr"] = str(event.get("data") or "")
@@ -676,18 +664,18 @@ async def _read_whatsapp_events(process: asyncio.subprocess.Process) -> None:
             raw_attachment = event.get("attachment")
             attachment_error = str(event.get("attachment_error") or "")[:240]
             if not chat_id or (not text and not isinstance(raw_attachment, dict) and not attachment_error):
-                continue
+                return
             name = str(event.get("name") or chat_id)
             if not _is_allowed("whatsapp", chat_id, chat_id):
                 await _handle_incoming("whatsapp", chat_id, chat_id, name, text or "Please analyze the attached file.")
-                continue
+                return
             attachments: list[dict[str, Any]] = []
             if isinstance(raw_attachment, dict):
                 try:
                     encoded = str(raw_attachment.get("data") or "")
                     media_name = _safe_attachment_name(raw_attachment.get("name"), "attachment.txt")
-                    if not encoded or len(encoded) > ((MAX_MESSAGING_ATTACHMENT_BYTES + 2) // 3) * 4 + 16:
-                        raise RuntimeError("The WhatsApp attachment is empty or exceeds 8 MB.")
+                    if not encoded:
+                        raise RuntimeError("The WhatsApp attachment is empty.")
                     from .ai_assistant import prepare_agent_attachment
                     descriptor = await asyncio.to_thread(prepare_agent_attachment, media_name, encoded)
                     attachments.append(descriptor)
@@ -698,6 +686,21 @@ async def _read_whatsapp_events(process: asyncio.subprocess.Process) -> None:
                 text or "Please analyze the attached file.",
                 attachments, attachment_error,
             )
+
+    while True:
+        chunk = await process.stdout.read(64 * 1024)
+        if not chunk:
+            if buffer:
+                await handle_line(bytes(buffer))
+            return
+        buffer.extend(chunk)
+        while True:
+            separator = buffer.find(b"\n")
+            if separator < 0:
+                break
+            line = bytes(buffer[:separator])
+            del buffer[:separator + 1]
+            await handle_line(line)
 
 
 async def _whatsapp_supervisor() -> None:
@@ -738,7 +741,6 @@ async def _whatsapp_supervisor() -> None:
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
-                limit=MAX_MESSAGING_EVENT_LINE_BYTES,
             )
             _WHATSAPP_RUNTIME["process"] = process
             await _read_whatsapp_events(process)

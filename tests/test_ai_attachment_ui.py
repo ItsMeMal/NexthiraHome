@@ -11,6 +11,7 @@ class AIAgentAttachmentUITests(unittest.TestCase):
         for item in ("ai-chat-files", "ai-chat-attach", "ai-chat-pending-files"):
             self.assertIn('id="' + item + '"', html)
         self.assertIn('multiple accept=', html)
+        self.assertIn(".zip", html)
         self.assertIn(".pdf", html)
         self.assertIn(".docx", html)
         self.assertIn(".xlsx", html)
@@ -24,6 +25,8 @@ class AIAgentAttachmentUITests(unittest.TestCase):
         self.assertIn('api("/api/ai/files/" + encodeURIComponent(id)', js)
         self.assertIn("async function uploadAIAttachment", js)
         self.assertIn("state.aiPendingAttachments", js)
+        self.assertNotIn("8 * 1024 * 1024", js)
+        self.assertNotIn("state.aiPendingAttachments.length >= 5", js)
         self.assertIn("attachments", js)
         self.assertIn("renderPendingAIAttachments", js)
 

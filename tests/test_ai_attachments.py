@@ -117,24 +117,45 @@ class AIAgentAttachmentTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(HTTPException):
                 ai_assistant.prepare_agent_attachment(name, self.encoded(b"private material"))
 
-    def test_unsupported_binary_files_are_rejected(self):
-        with self.assertRaises(HTTPException) as error:
-            ai_assistant.prepare_agent_attachment("archive.zip", self.encoded(b"PK\x03\x04archive"))
-        self.assertEqual(error.exception.status_code, 415)
+    def test_project_zip_is_listed_and_source_files_are_extracted(self):
+        archive_buffer = io.BytesIO()
+        with zipfile.ZipFile(archive_buffer, "w") as archive:
+            archive.writestr("music-scraper-api/package.json", '{"name":"music-scraper-api","scripts":{"start":"node src/index.js"}}')
+            archive.writestr("music-scraper-api/README.md", "# Music Scraper API\\nRun with npm start.")
+            archive.writestr("music-scraper-api/src/index.js", 'console.log("Music Scraper API");')
+            archive.writestr("music-scraper-api/.env", "API_KEY=must-not-be-included")
+            archive.writestr("music-scraper-api/node_modules/example/index.js", "ignored dependency")
+        attachment = ai_assistant.prepare_agent_attachment("music-scraper-api.zip", self.encoded(archive_buffer.getvalue()))
+        extracted = ai_assistant._resolve_agent_attachments([attachment])[0][1]["text"]
+        self.assertIn("music-scraper-api/package.json", extracted)
+        self.assertIn('console.log("Music Scraper API");', extracted)
+        self.assertIn("Run with npm start.", extracted)
+        self.assertNotIn("must-not-be-included", extracted)
+        self.assertNotIn("ignored dependency", extracted)
 
-    def test_file_size_and_filename_are_validated(self):
+    def test_uploads_larger_than_eight_megabytes_are_accepted(self):
+        source = b"x" * (8 * 1024 * 1024 + 200_000)
+        attachment = ai_assistant.prepare_agent_attachment("large.txt", self.encoded(source))
+        self.assertGreater(attachment["size"], 8 * 1024 * 1024)
+
+    def test_images_larger_than_six_megabytes_are_accepted(self):
+        image = b"\x89PNG\r\n\x1a\n" + b"x" * (6 * 1024 * 1024 + 100)
+        attachment = ai_assistant.prepare_agent_attachment("large.png", self.encoded(image))
+        self.assertGreater(attachment["size"], 6 * 1024 * 1024)
+
+    def test_filename_is_validated_without_restricting_file_size(self):
         with self.assertRaises(HTTPException):
             ai_assistant.prepare_agent_attachment("../notes.txt", self.encoded(b"notes"))
-        oversized = b"x" * (ai_assistant.MAX_AGENT_FILE_BYTES + 1)
-        with self.assertRaises(HTTPException) as error:
-            ai_assistant.prepare_agent_attachment("large.txt", self.encoded(oversized))
-        self.assertEqual(error.exception.status_code, 413)
 
-    def test_message_limits_attachment_count_and_image_size(self):
-        with self.assertRaises(HTTPException):
-            ai_assistant.validate_messages([{
-                "role": "user", "content": "", "attachments": [{"id": "fake"}] * 6
-            }])
+    def test_multiple_attachments_have_no_artificial_count_limit(self):
+        attachments = [
+            ai_assistant.prepare_agent_attachment(f"notes-{index}.txt", self.encoded(b"note"))
+            for index in range(6)
+        ]
+        messages = ai_assistant.validate_messages([{
+            "role": "user", "content": "", "attachments": attachments
+        }])
+        self.assertEqual(len(messages), 1)
         with self.assertRaises(HTTPException):
             ai_assistant.validate_messages([{"role": "user", "content": ""}])
 

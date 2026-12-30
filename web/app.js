@@ -659,8 +659,7 @@ function readAIFileAsDataUrl(file) {
   });
 }
 async function uploadAIAttachment(file) {
-  if (state.aiPendingAttachments.length >= 5) throw new Error("Maksimal 5 file per pesan.");
-  if (file.size <= 0 || file.size > 8 * 1024 * 1024) throw new Error("Ukuran setiap file maksimal 8 MB: " + file.name);
+  if (file.size <= 0) throw new Error("File kosong: " + file.name);
   const dataUrl = await readAIFileAsDataUrl(file);
   const comma = dataUrl.indexOf(",");
   if (comma < 0) throw new Error("Format file tidak dapat dibaca: " + file.name);

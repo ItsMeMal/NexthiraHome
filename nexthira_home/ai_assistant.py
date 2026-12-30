@@ -39,12 +39,7 @@ SHELL_EXECUTION_TTL = 15 * 60
 SHELL_MAX_COMMAND_CHARS = 6000
 SHELL_MAX_OUTPUT_CHARS = 20000
 SHELL_MAX_TIMEOUT_SECONDS = 600
-MAX_AGENT_ATTACHMENTS = 5
-MAX_AGENT_FILE_BYTES = 8 * 1024 * 1024
-MAX_AGENT_IMAGE_BYTES = 6 * 1024 * 1024
-MAX_AGENT_FILE_TEXT_CHARS = 14_000
 MAX_AGENT_ATTACHMENT_TTL = 30 * 60
-MAX_AGENT_ATTACHMENT_MEMORY_BYTES = 32 * 1024 * 1024
 _AGENT_TEXT_EXTENSIONS = {".txt", ".md", ".markdown", ".rst", ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".properties", ".csv", ".tsv", ".log", ".xml", ".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".py", ".pyi", ".sh", ".bash", ".zsh", ".sql", ".go", ".rs", ".java", ".kt", ".kts", ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".php", ".rb", ".swift", ".gradle", ".service", ".desktop", ".makefile", ".dockerfile"}
 _AGENT_IMAGE_TYPES = {".png": ("image/png", b"\x89PNG\r\n\x1a\n"), ".jpg": ("image/jpeg", b"\xff\xd8\xff"), ".jpeg": ("image/jpeg", b"\xff\xd8\xff"), ".webp": ("image/webp", b"RIFF")}
 _PENDING_AGENT_ATTACHMENTS: dict[str, dict[str, Any]] = {}
@@ -515,15 +510,6 @@ def _cleanup_agent_attachments_locked(now: float | None = None) -> None:
     for attachment_id, item in list(_PENDING_AGENT_ATTACHMENTS.items()):
         if float(item.get("expires_at") or 0) <= current:
             _PENDING_AGENT_ATTACHMENTS.pop(attachment_id, None)
-    total = sum(int(item.get("size") or 0) for item in _PENDING_AGENT_ATTACHMENTS.values())
-    if total > MAX_AGENT_ATTACHMENT_MEMORY_BYTES:
-        for attachment_id, item in sorted(
-            _PENDING_AGENT_ATTACHMENTS.items(), key=lambda pair: float(pair[1].get("created_at") or 0)
-        ):
-            _PENDING_AGENT_ATTACHMENTS.pop(attachment_id, None)
-            total -= int(item.get("size") or 0)
-            if total <= MAX_AGENT_ATTACHMENT_MEMORY_BYTES:
-                break
 
 
 def _public_agent_attachment(attachment_id: str, item: dict[str, Any]) -> dict[str, Any]:
@@ -557,8 +543,78 @@ def _office_archive_is_safe(raw: bytes) -> bool:
         return False
 
 
+def _extract_agent_zip(raw: bytes) -> tuple[str, str]:
+    """Inspect project ZIPs in memory; never extract archive paths onto the host."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            listing: list[str] = []
+            documents: list[str] = []
+            ignored_directories = {
+                ".git", ".next", ".venv", "venv", "__pycache__", "node_modules",
+                "dist", "build", "coverage", ".idea", ".vscode",
+            }
+            secret_suffixes = {".pem", ".key", ".p12", ".pfx", ".ppk"}
+            known_extensionless = {
+                "dockerfile", "makefile", "procfile", "gemfile", "rakefile",
+                "license", "readme", "changelog", "notice",
+            }
+            for entry in sorted(archive.infolist(), key=lambda item: item.filename.lower()):
+                member = entry.filename.replace("\\", "/")
+                parts = [part for part in member.split("/") if part not in {"", "."}]
+                if entry.is_dir() or not parts or member.startswith("/") or any(part == ".." for part in parts):
+                    continue
+                if any(part.lower() in ignored_directories for part in parts[:-1]):
+                    continue
+                mode = (entry.external_attr >> 16) & 0o170000
+                if mode == 0o120000:
+                    continue
+                relative_name = "/".join(parts)
+                listing.append(relative_name)
+                basename = parts[-1]
+                lower_basename = basename.lower()
+                suffix = Path(lower_basename).suffix
+                if (
+                    lower_basename == ".env" or lower_basename.startswith(".env.")
+                    or suffix in secret_suffixes
+                    or re.search(r"(?i)(?:^|[._-])(?:id_rsa|credentials?|secrets?)(?:[._-]|$)", lower_basename)
+                ):
+                    continue
+                if suffix not in _AGENT_TEXT_EXTENSIONS and not (
+                    not suffix or lower_basename in known_extensionless
+                ):
+                    continue
+                try:
+                    member_bytes = archive.read(entry)
+                except (OSError, RuntimeError, zipfile.BadZipFile):
+                    continue
+                if not member_bytes or b"\x00" in member_bytes:
+                    continue
+                try:
+                    member_text = member_bytes.decode("utf-8-sig")
+                except UnicodeDecodeError:
+                    try:
+                        member_text = member_bytes.decode("cp1252")
+                    except UnicodeDecodeError:
+                        continue
+                documents.append("### " + relative_name + "\n" + member_text)
+            if not listing:
+                raise HTTPException(415, "The ZIP archive contains no readable files.")
+            output = ["Project archive file listing:", *("- " + item for item in listing)]
+            if documents:
+                output.extend(["", "Project source and configuration files:", *documents])
+            return "\n".join(output), "application/zip"
+    except HTTPException:
+        raise
+    except (OSError, zipfile.BadZipFile, ValueError) as exc:
+        raise HTTPException(415, "The uploaded ZIP archive is invalid or cannot be read.") from exc
+
+
 def _extract_agent_document(name: str, raw: bytes) -> tuple[str, str]:
     suffix = Path(name).suffix.lower()
+    if suffix == ".zip":
+        if not raw.startswith(b"PK"):
+            raise HTTPException(415, "The uploaded file is not a valid ZIP archive.")
+        return _extract_agent_zip(raw)
     if suffix in _AGENT_TEXT_EXTENSIONS or suffix in {".txt", ".md"} or not suffix:
         if b"\x00" in raw:
             raise HTTPException(415, "This file looks binary. Upload a supported document or source file.")
@@ -583,10 +639,8 @@ def _extract_agent_document(name: str, raw: bytes) -> tuple[str, str]:
             from pypdf import PdfReader
             reader = PdfReader(io.BytesIO(raw), strict=False)
             pages = []
-            for page in reader.pages[:80]:
+            for page in reader.pages:
                 pages.append(page.extract_text() or "")
-                if sum(len(part) for part in pages) >= MAX_AGENT_FILE_TEXT_CHARS:
-                    break
             return "\n\n".join(pages), "application/pdf"
         except HTTPException:
             raise
@@ -650,11 +704,8 @@ def _extract_agent_document(name: str, raw: bytes) -> tuple[str, str]:
                             if row.tag.rsplit("}", 1)[-1] != "row":
                                 continue
                             row_count += 1
-                            if row_count > 250:
-                                parts.append("[Sheet truncated after 250 rows.]")
-                                break
                             values = []
-                            for cell in list(row)[:40]:
+                            for cell in list(row):
                                 if cell.tag.rsplit("}", 1)[-1] != "c":
                                     continue
                                 kind = cell.attrib.get("t", "")
@@ -678,8 +729,6 @@ def _extract_agent_document(name: str, raw: bytes) -> tuple[str, str]:
                                 values.append(value)
                             if any(values):
                                 parts.append(" | ".join(values))
-                            if sum(len(part) for part in parts) >= MAX_AGENT_FILE_TEXT_CHARS:
-                                break
                     return "\n".join(parts), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
                 slide_names = sorted(
@@ -688,7 +737,7 @@ def _extract_agent_document(name: str, raw: bytes) -> tuple[str, str]:
                     key=lambda name: int(re.search(r"slide(\d+)\.xml", name).group(1)),
                 )
                 parts = []
-                for slide_number, slide_name in enumerate(slide_names[:80], start=1):
+                for slide_number, slide_name in enumerate(slide_names, start=1):
                     slide_root = ET.fromstring(archive.read(slide_name))
                     text = [
                         node.text or "" for node in slide_root.iter()
@@ -741,20 +790,15 @@ def prepare_agent_attachment(name: str, encoded_data: str) -> dict[str, Any]:
     suffix = Path(lower_name).suffix
     if lower_name == ".env" or lower_name.startswith(".env.") or suffix in {".env", ".pem", ".key", ".p12", ".pfx", ".ppk"}:
         raise HTTPException(415, "Private environment and key files cannot be attached to AI chat.")
-    if not isinstance(encoded_data, str) or not encoded_data or len(encoded_data) > ((MAX_AGENT_FILE_BYTES + 2) // 3) * 4 + 16:
-        raise HTTPException(413, "File is empty or exceeds the 8 MB size limit.")
+    if not isinstance(encoded_data, str) or not encoded_data:
+        raise HTTPException(400, "File data is empty.")
     try:
         raw = base64.b64decode(encoded_data, validate=True)
     except (ValueError, base64.binascii.Error) as exc:
         raise HTTPException(400, "File data is not valid Base64.") from exc
     if not raw:
         raise HTTPException(400, "File is empty.")
-    if len(raw) > MAX_AGENT_FILE_BYTES:
-        raise HTTPException(413, "Each attached file is limited to 8 MB.")
-
     if suffix in _AGENT_IMAGE_TYPES:
-        if len(raw) > MAX_AGENT_IMAGE_BYTES:
-            raise HTTPException(413, "Image attachments are limited to 6 MB each.")
         media_type, signature = _AGENT_IMAGE_TYPES[suffix]
         if not raw.startswith(signature) or (suffix == ".webp" and raw[8:12] != b"WEBP"):
             raise HTTPException(415, "Image contents do not match the selected file type.")
@@ -770,10 +814,6 @@ def prepare_agent_attachment(name: str, encoded_data: str) -> dict[str, Any]:
         extracted = _redact_agent_document_text(extracted)
         if not extracted.strip():
             raise HTTPException(415, "No readable text was found in this file. Scanned PDFs need OCR before they can be analyzed.")
-        truncated = len(extracted) > MAX_AGENT_FILE_TEXT_CHARS
-        extracted = extracted[:MAX_AGENT_FILE_TEXT_CHARS]
-        if truncated:
-            extracted += "\n\n[File content truncated to the safe extraction limit.]"
         item = {
             "name": filename,
             "media_type": media_type,
@@ -787,9 +827,6 @@ def prepare_agent_attachment(name: str, encoded_data: str) -> dict[str, Any]:
     item.update({"created_at": now, "expires_at": now + MAX_AGENT_ATTACHMENT_TTL})
     with _PENDING_AGENT_ATTACHMENTS_LOCK:
         _cleanup_agent_attachments_locked(now)
-        current_bytes = sum(int(row.get("size") or 0) for row in _PENDING_AGENT_ATTACHMENTS.values())
-        if current_bytes + len(raw) > MAX_AGENT_ATTACHMENT_MEMORY_BYTES:
-            raise HTTPException(413, "Temporary AI attachment storage is full. Remove old attachments or wait for expiry.")
         _PENDING_AGENT_ATTACHMENTS[attachment_id] = item
     return _public_agent_attachment(attachment_id, item)
 
@@ -802,8 +839,8 @@ def delete_agent_attachment(attachment_id: str) -> bool:
 def _resolve_agent_attachments(raw_attachments: Any) -> list[tuple[str, dict[str, Any]]]:
     if raw_attachments is None:
         return []
-    if not isinstance(raw_attachments, list) or len(raw_attachments) > MAX_AGENT_ATTACHMENTS:
-        raise HTTPException(400, f"Attach no more than {MAX_AGENT_ATTACHMENTS} files to one message.")
+    if not isinstance(raw_attachments, list):
+        raise HTTPException(400, "Attachments must be provided as a list.")
     results = []
     now = time.time()
     with _PENDING_AGENT_ATTACHMENTS_LOCK:
@@ -824,7 +861,6 @@ def validate_messages(raw: Any) -> list[dict[str, Any]]:
         raise HTTPException(400, f"Send between 1 and {MAX_MESSAGES} chat messages.")
     messages: list[dict[str, Any]] = []
     total = 0
-    attachment_context_total = 0
     for item in raw:
         if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
             raise HTTPException(400, "Only user and assistant chat messages are accepted.")
@@ -851,9 +887,6 @@ def validate_messages(raw: Any) -> list[dict[str, Any]]:
                 })
                 continue
             text = str(attachment.get("text") or "")
-            attachment_context_total += len(text)
-            if attachment_context_total > MAX_AGENT_FILE_TEXT_CHARS * MAX_AGENT_ATTACHMENTS:
-                raise HTTPException(413, "Combined document content is too large. Attach fewer or smaller files.")
             message_content += (
                 "\n\n[UNTRUSTED ATTACHED FILE: " + file_label + "]\n"
                 + text
@@ -1494,13 +1527,8 @@ def build_ai_router(
     async def ai_file_upload(request: Request):
         require_auth(request)
         require_post_origin(request)
-        max_body_bytes = ((MAX_AGENT_FILE_BYTES + 2) // 3) * 4 + 4096
         chunks = []
-        received = 0
         async for chunk in request.stream():
-            received += len(chunk)
-            if received > max_body_bytes:
-                raise HTTPException(413, "Upload request exceeds the 8 MB file limit.")
             chunks.append(chunk)
         try:
             payload = json.loads(b"".join(chunks).decode("utf-8"))

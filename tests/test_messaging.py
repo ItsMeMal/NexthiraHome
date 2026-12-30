@@ -128,6 +128,30 @@ class MessagingTests(unittest.TestCase):
         self.assertEqual(incoming.await_args.args[0:5], ("telegram", "1201", "1201", "Test", "Review this file."))
         self.assertEqual(incoming.await_args.args[5], [attachment])
 
+    def test_telegram_document_larger_than_eight_megabytes_is_forwarded(self):
+        update = {
+            "message": {
+                "chat": {"id": 1204, "type": "private"},
+                "from": {"id": 1204, "first_name": "Test"},
+                "document": {
+                    "file_id": "large-telegram-file",
+                    "file_name": "music-scraper-api.zip",
+                    "file_size": 8 * 1024 * 1024 + 1,
+                },
+            }
+        }
+        attachment = {"id": "large-attachment-reference-123", "name": "music-scraper-api.zip"}
+        with patch.object(messaging, "_is_allowed", return_value=True), \
+             patch.object(messaging, "_read_config", return_value={"telegram_token": "bot-token"}), \
+             patch.object(messaging, "_download_telegram_file", return_value=b"PK\\x03\\x04archive") as download, \
+             patch.object(messaging, "_prepare_gateway_attachment", return_value=attachment) as prepare, \
+             patch.object(messaging, "_handle_incoming", new_callable=AsyncMock) as incoming:
+            asyncio.run(messaging._handle_telegram_update(update))
+        download.assert_called_once_with("bot-token", "large-telegram-file")
+        prepare.assert_called_once()
+        incoming.assert_awaited_once()
+        self.assertEqual(incoming.await_args.args[5], [attachment])
+
     def test_unpaired_telegram_media_is_not_downloaded(self):
         update = {
             "message": {
@@ -157,7 +181,7 @@ class MessagingTests(unittest.TestCase):
         class FakeStdout:
             def __init__(self):
                 self.lines = [(json.dumps(event) + "\n").encode("utf-8"), b""]
-            async def readline(self):
+            async def read(self, size):
                 return self.lines.pop(0)
 
         class FakeProcess:

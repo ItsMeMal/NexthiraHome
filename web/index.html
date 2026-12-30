@@ -1387,14 +1387,14 @@
           <div class="flex items-center justify-between gap-3 px-5 py-4 border-b" style="border-color:var(--line-soft);"><div><h2 class="font-bold text-[15px]">Percakapan</h2><p class="text-[11px] mt-0.5" style="color:var(--text-3);">Riwayat hanya disimpan di browser selama halaman terbuka.</p></div><button type="button" id="ai-chat-reset" class="btn btn-sm">Bersihkan</button></div>
           <div id="ai-chat-messages" class="ai-chat-messages" aria-live="polite"><div class="ai-chat-empty"><strong>Asisten homelab siap membantu.</strong><span>Atur provider terlebih dahulu, lalu mulai bertanya.</span></div></div>
           <form id="ai-chat-form" class="ai-chat-form">
-            <input id="ai-chat-files" type="file" hidden multiple accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.markdown,.rst,.json,.yaml,.yml,.toml,.ini,.cfg,.conf,.properties,.csv,.tsv,.log,.xml,.html,.htm,.css,.js,.mjs,.cjs,.ts,.tsx,.jsx,.py,.pyi,.sh,.bash,.zsh,.sql,.go,.rs,.java,.kt,.kts,.c,.h,.cc,.cpp,.hpp,.cs,.php,.rb,.swift,.gradle,.service,.desktop,.png,.jpg,.jpeg,.webp" />
+            <input id="ai-chat-files" type="file" hidden multiple accept=".zip,.pdf,.docx,.xlsx,.pptx,.txt,.md,.markdown,.rst,.json,.yaml,.yml,.toml,.ini,.cfg,.conf,.properties,.csv,.tsv,.log,.xml,.html,.htm,.css,.js,.mjs,.cjs,.ts,.tsx,.jsx,.py,.pyi,.sh,.bash,.zsh,.sql,.go,.rs,.java,.kt,.kts,.c,.h,.cc,.cpp,.hpp,.cs,.php,.rb,.swift,.gradle,.service,.desktop,.png,.jpg,.jpeg,.webp" />
             <div id="ai-chat-pending-files" class="hidden flex flex-wrap gap-1.5 px-4 pt-3"></div>
             <div class="flex items-end gap-2 p-3">
               <button type="button" id="ai-chat-attach" class="btn btn-sm shrink-0" title="Lampirkan file">＋ Lampirkan</button>
               <textarea id="ai-chat-input" class="inp ai-chat-input min-w-0 flex-1" rows="2" maxlength="12000" placeholder="Tulis pesan atau lampirkan file..." ></textarea>
               <button type="submit" id="ai-chat-send" class="btn btn-primary shrink-0">Kirim</button>
             </div>
-            <p class="px-4 pb-3 text-[10px]" style="color:var(--text-3);">Maksimal 5 file per pesan · 8 MB per file. PDF, Office, teks/kode, dan gambar. PDF hasil scan tanpa teks belum didukung.</p>
+            <p class="px-4 pb-3 text-[10px]" style="color:var(--text-3);">Lampirkan ZIP proyek, PDF, Office, file teks/kode, atau gambar. PDF hasil scan tanpa teks belum didukung.</p>
           </form>
           <p class="px-5 pb-4 text-[11px] leading-relaxed" style="color:var(--text-3);">Pesan dikirim ke provider yang kamu atur. AI Agent dapat menyiapkan instalasi App Store atau command shell untuk deployment; tidak ada operasi yang dijalankan sebelum kamu menyetujui proposalnya.</p>
         </div>

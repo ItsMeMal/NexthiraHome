@@ -94,20 +94,21 @@ jobs:
           for (const route of ['/files', '/files/{attachment_id}']) {
             if (!ai.includes(route)) throw new Error("AI Agent file attachment route " + route + " is missing");
           }
-          if (!ai.includes('MAX_AGENT_FILE_BYTES = 8 * 1024 * 1024') || !ai.includes('MAX_AGENT_ATTACHMENT_TTL = 30 * 60')) throw new Error("AI Agent file size or temporary storage limits are missing");
+          if (!ai.includes('MAX_AGENT_ATTACHMENT_TTL = 30 * 60') || !ai.includes('def _extract_agent_zip')) throw new Error("AI Agent temporary storage or ZIP extraction support is missing");
+          if (ai.includes('MAX_AGENT_FILE_BYTES') || ai.includes('MAX_AGENT_IMAGE_BYTES') || ai.includes('MAX_AGENT_ATTACHMENT_MEMORY_BYTES')) throw new Error("AI Agent must not impose artificial upload byte limits");
           const gatewayMessaging = fs.readFileSync("nexthira_home/messaging.py", "utf8");
-          for (const helper of ["_prepare_gateway_attachment", "_telegram_media_info", "_download_telegram_file", "MAX_MESSAGING_EVENT_LINE_BYTES"]) {
+          for (const helper of ["_prepare_gateway_attachment", "_telegram_media_info", "_download_telegram_file"]) {
             if (!gatewayMessaging.includes(helper)) throw new Error("AI Messaging Gateway attachment support " + helper + " is missing");
           }
           const whatsappBridge = fs.readFileSync("nexthira_home/whatsapp/bridge.mjs", "utf8");
-          if (!whatsappBridge.includes("downloadMediaMessage") || !whatsappBridge.includes("MAX_MEDIA_BYTES")) throw new Error("WhatsApp media download support is missing");
+          if (!whatsappBridge.includes("downloadMediaMessage") || whatsappBridge.includes("MAX_MEDIA_BYTES")) throw new Error("WhatsApp media download must not have an artificial byte limit");
           const gatewayTests = fs.readFileSync("tests/test_messaging.py", "utf8");
           for (const test of ["test_telegram_document_is_forwarded_to_the_agent", "test_unpaired_telegram_media_is_not_downloaded", "test_whatsapp_media_event_is_converted_into_an_agent_attachment", "test_agent_reply_passes_gateway_attachments_through_shared_validation"]) {
             if (!gatewayTests.includes(test)) throw new Error("Messaging attachment test " + test + " is missing");
           }
           const fileTests = fs.readFileSync("tests/test_ai_attachments.py", "utf8");
           const fileUITests = fs.readFileSync("tests/test_ai_attachment_ui.py", "utf8");
-          if (!fileTests.includes("test_documents_are_extracted_and_attached_to_user_context") || !fileTests.includes("test_private_key_and_env_files_are_rejected")) throw new Error("AI Agent file safety tests are missing");
+          if (!fileTests.includes("test_documents_are_extracted_and_attached_to_user_context") || !fileTests.includes("test_private_key_and_env_files_are_rejected") || !fileTests.includes("test_project_zip_is_listed_and_source_files_are_extracted") || !fileTests.includes("test_uploads_larger_than_eight_megabytes_are_accepted")) throw new Error("AI Agent file safety or ZIP/large-file tests are missing");
           if (!fileUITests.includes("test_ai_chat_has_file_picker_and_pending_attachments")) throw new Error("AI Agent file upload UI tests are missing");
           const manifest = JSON.parse(fs.readFileSync("web/manifest.webmanifest", "utf8"));
           if (manifest.display !== "standalone" || !manifest.start_url || !manifest.icons?.length) throw new Error("PWA manifest is incomplete");
