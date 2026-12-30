@@ -57,8 +57,8 @@ class AppStoreCatalogTests(unittest.TestCase):
 
 
     def test_catalog_includes_more_curated_apps_and_media_paths(self):
-        self.assertGreaterEqual(len(app_store.APP_CATALOG), 15)
-        for app_id in ("navidrome", "audiobookshelf", "freshrss", "komga", "it-tools", "stirling-pdf", "nginx-proxy-manager"):
+        self.assertGreaterEqual(len(app_store.APP_CATALOG), 19)
+        for app_id in ("navidrome", "audiobookshelf", "freshrss", "komga", "it-tools", "stirling-pdf", "nginx-proxy-manager", "homebox", "ntfy", "memos", "pairdrop"):
             with self.subTest(app_id=app_id):
                 self.assertIn(app_id, app_store.APP_CATALOG)
         with tempfile.TemporaryDirectory() as temporary:
@@ -112,6 +112,35 @@ class AppStoreCatalogTests(unittest.TestCase):
             with self.assertRaises(HTTPException):
                 app_store.create_custom_app({**base, "image": "example/app:latest", "environment": "not-a-valid-env"})
             self.assertEqual(app_store.load_custom_apps(), {})
+
+
+    def test_catalog_commands_and_generated_environment_are_applied(self):
+        ntfy_args = app_store.install_command("ntfy", 18088, Path("/tmp/ntfy"))
+        image_index = ntfy_args.index("binwiederhier/ntfy:latest")
+        self.assertEqual(ntfy_args[image_index + 1:], ["serve", "--cache-file", "/var/cache/ntfy/cache.db"])
+        homebox_args = app_store.install_command("homebox", 17745, Path("/tmp/homebox"))
+        generated = next(value for index, value in enumerate(homebox_args) if value.startswith("HBOX_AUTH_API_KEY_PEPPER="))
+        self.assertGreaterEqual(len(generated.split("=", 1)[1]), 32)
+        self.assertIn("HBOX_OPTIONS_ALLOW_ANALYTICS=false", homebox_args)
+
+    def test_custom_app_accepts_a_container_command_without_a_shell(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(app_store, "CUSTOM_APPS_FILE", Path(temporary) / "custom-apps.json"):
+            created = app_store.create_custom_app({
+                "name": "Custom Worker",
+                "image": "ghcr.io/example/worker:latest",
+                "host_port": 18891,
+                "container_port": 8080,
+                "command": 'serve --config "/etc/my app/config.yml"',
+            })
+            command = app_store.install_command(created["id"], 18891, Path(temporary) / created["id"])
+            image_index = command.index("ghcr.io/example/worker:latest")
+            self.assertEqual(command[image_index + 1:], ["serve", "--config", "/etc/my app/config.yml"])
+            self.assertNotIn("sh", command[image_index + 1:])
+
+    def test_custom_volume_mapping_rejects_root_and_docker_syntax_breakout(self):
+        for value in ("data:/", "data:/var/lib:ro", "data:/var\\lib"):
+            with self.subTest(value=value), self.assertRaises(HTTPException):
+                app_store._parse_custom_mounts(value)
 
 if __name__ == "__main__":
     unittest.main()
