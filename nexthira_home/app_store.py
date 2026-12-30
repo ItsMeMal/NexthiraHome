@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 import os
 import platform
+import re
 import shutil
 import socket
 import subprocess
+import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,6 +20,7 @@ from . import os_compat
 
 APP_DATA_ROOT = Path(os.environ.get("NEXTHIRA_APP_DATA_DIR", "/var/lib/nexthira-home/apps"))
 APP_LOG_DIR = Path(os.environ.get("NEXTHIRA_APP_LOG_DIR", "/var/log/nexthira-home/apps"))
+CUSTOM_APPS_FILE = Path(os.environ.get("NEXTHIRA_CUSTOM_APPS_FILE", str(APP_DATA_ROOT.parent / "custom-apps.json")))
 MEDIA_ALLOWED_ROOTS = ("/mnt", "/media", "/home", "/srv")
 CONTAINER_PREFIX = "nexthira-app-"
 
@@ -161,7 +164,339 @@ APP_CATALOG: dict[str, dict[str, Any]] = {
         "storage_note": "Settings and download directory",
         "security_note": "Change the Web UI password after first login and keep the interface on a trusted network.",
     },
+
+    "navidrome": {
+        "name": "Navidrome",
+        "description": "Personal music server for streaming your own music library across devices.",
+        "category": "Media",
+        "icon": "🎵",
+        "image": "deluan/navidrome:latest",
+        "architectures": ["amd64", "arm64", "arm/v7", "arm/v6"],
+        "resource_level": "light",
+        "default_port": 4533,
+        "ports": [{"container": 4533, "protocol": "tcp", "host": 4533, "primary": True, "label": "Web UI"}],
+        "mounts": [{"folder": "data", "container": "/data"}],
+        "environment": [],
+        "user": "1000:1000",
+        "media_mount": True,
+        "media_container_path": "/music",
+        "storage_note": "Navidrome database and settings; music folder is mounted read-only",
+        "security_note": "Use a trusted network and mount your music directory read-only.",
+    },
+    "audiobookshelf": {
+        "name": "Audiobookshelf",
+        "description": "Self-hosted audiobook and podcast library with progress syncing.",
+        "category": "Media",
+        "icon": "🎧",
+        "image": "ghcr.io/advplyr/audiobookshelf:latest",
+        "architectures": ["amd64", "arm64"],
+        "resource_level": "medium",
+        "default_port": 13378,
+        "ports": [{"container": 80, "protocol": "tcp", "host": 13378, "primary": True, "label": "Web UI"}],
+        "mounts": [{"folder": "config", "container": "/config"}, {"folder": "metadata", "container": "/metadata"}],
+        "environment": ["TZ=Asia/Jakarta"],
+        "media_mount": True,
+        "media_container_path": "/audiobooks",
+        "storage_note": "Application configuration, metadata, and library files",
+        "security_note": "The selected media directory is mounted read-only. Add podcast storage separately if you need a dedicated podcast path.",
+    },
+    "freshrss": {
+        "name": "FreshRSS",
+        "description": "Self-hosted RSS and Atom feed reader with a web interface.",
+        "category": "Productivity",
+        "icon": "📰",
+        "image": "freshrss/freshrss:latest",
+        "architectures": ["amd64", "arm64"],
+        "resource_level": "light",
+        "default_port": 8085,
+        "ports": [{"container": 80, "protocol": "tcp", "host": 8085, "primary": True, "label": "Web UI"}],
+        "mounts": [{"folder": "data", "container": "/var/www/FreshRSS/data"}, {"folder": "extensions", "container": "/var/www/FreshRSS/extensions"}],
+        "environment": ["TZ=Asia/Jakarta"],
+        "media_mount": False,
+        "storage_note": "Feed database, user settings, and extensions",
+        "security_note": "Complete the web installer and restrict access to trusted users.",
+    },
+    "komga": {
+        "name": "Komga",
+        "description": "A media server for comics, manga, magazines, and ebooks.",
+        "category": "Media",
+        "icon": "📚",
+        "image": "gotson/komga:latest",
+        "architectures": ["amd64", "arm64"],
+        "resource_level": "medium",
+        "default_port": 25600,
+        "ports": [{"container": 25600, "protocol": "tcp", "host": 25600, "primary": True, "label": "Web UI"}],
+        "mounts": [{"folder": "config", "container": "/config"}, {"folder": "library", "container": "/data"}],
+        "environment": ["TZ=Asia/Jakarta"],
+        "user": "1000:1000",
+        "media_mount": False,
+        "storage_note": "Komga settings and library folder",
+        "security_note": "Keep the Web UI on a trusted network and configure user access before sharing it.",
+    },
+    "it-tools": {
+        "name": "IT Tools",
+        "description": "A collection of browser-based utilities for developers and IT work.",
+        "category": "Utilities",
+        "icon": "🧰",
+        "image": "corentinth/it-tools:latest",
+        "architectures": ["amd64", "arm64"],
+        "resource_level": "light",
+        "default_port": 8086,
+        "ports": [{"container": 80, "protocol": "tcp", "host": 8086, "primary": True, "label": "Web UI"}],
+        "mounts": [],
+        "environment": [],
+        "media_mount": False,
+        "storage_note": "Stateless application; no persistent data directory is required",
+        "security_note": "Browser utilities are served over HTTP. Keep access on a trusted network.",
+    },
+    "stirling-pdf": {
+        "name": "Stirling-PDF",
+        "description": "Self-hosted PDF toolkit for common document conversion and editing tasks.",
+        "category": "Productivity",
+        "icon": "📄",
+        "image": "stirlingtools/stirling-pdf:latest",
+        "architectures": ["amd64", "arm64"],
+        "resource_level": "medium",
+        "default_port": 8087,
+        "ports": [{"container": 8080, "protocol": "tcp", "host": 8087, "primary": True, "label": "Web UI"}],
+        "mounts": [{"folder": "configs", "container": "/configs"}],
+        "environment": [],
+        "media_mount": False,
+        "storage_note": "Application configuration",
+        "security_note": "PDF processing can consume significant CPU and memory. Keep the service on a trusted network.",
+    },
+    "nginx-proxy-manager": {
+        "name": "Nginx Proxy Manager",
+        "description": "Manage reverse proxy hosts, SSL certificates, and access to self-hosted services.",
+        "category": "Networking",
+        "icon": "🌐",
+        "image": "docker.io/jc21/nginx-proxy-manager:latest",
+        "architectures": ["amd64", "arm64"],
+        "resource_level": "medium",
+        "default_port": 18181,
+        "ports": [
+            {"container": 81, "protocol": "tcp", "host": 18181, "primary": True, "label": "Admin UI"},
+            {"container": 80, "protocol": "tcp", "host": 18080, "primary": False, "label": "HTTP proxy"},
+            {"container": 443, "protocol": "tcp", "host": 18443, "primary": False, "label": "HTTPS proxy"},
+        ],
+        "mounts": [{"folder": "data", "container": "/data"}, {"folder": "letsencrypt", "container": "/etc/letsencrypt"}],
+        "environment": [],
+        "media_mount": False,
+        "storage_note": "Proxy host definitions, certificates, and account data",
+        "security_note": "Default host mappings use 18080/18443 to avoid taking over ports 80/443. Change router forwarding accordingly before publishing services.",
+    },
 }
+
+
+
+_CUSTOM_APP_ID_RE = re.compile(r"^custom-[a-z0-9][a-z0-9-]{0,47}$")
+_CUSTOM_IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$")
+_CUSTOM_ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_CUSTOM_VOLUME_FOLDER_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
+
+
+def load_custom_apps() -> dict[str, dict[str, Any]]:
+    if not CUSTOM_APPS_FILE.exists():
+        return {}
+    if CUSTOM_APPS_FILE.is_symlink():
+        raise HTTPException(500, "The custom app registry cannot be a symbolic link.")
+    try:
+        payload = json.loads(CUSTOM_APPS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise HTTPException(500, "The custom app registry could not be read.") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(500, "The custom app registry has an invalid format.")
+    for app_id, app in payload.items():
+        if not _CUSTOM_APP_ID_RE.fullmatch(str(app_id)) or not isinstance(app, dict):
+            raise HTTPException(500, "The custom app registry contains an invalid entry.")
+        if not isinstance(app.get("name"), str) or not isinstance(app.get("image"), str):
+            raise HTTPException(500, "The custom app registry contains an incomplete entry.")
+        if not isinstance(app.get("ports"), list) or not isinstance(app.get("mounts"), list) or not isinstance(app.get("environment"), list):
+            raise HTTPException(500, "The custom app registry contains invalid runtime settings.")
+    return payload
+
+
+def save_custom_apps(apps: dict[str, dict[str, Any]]) -> None:
+    path = CUSTOM_APPS_FILE
+    if path.is_symlink():
+        raise HTTPException(400, "The custom app registry cannot be a symbolic link.")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary_name = tempfile.mkstemp(prefix=".custom-apps-", suffix=".tmp", dir=str(path.parent))
+        try:
+            os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                json.dump(apps, handle, ensure_ascii=False, indent=2)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary_name, path)
+            os.chmod(path, 0o600)
+        finally:
+            if os.path.exists(temporary_name):
+                os.unlink(temporary_name)
+    except OSError as exc:
+        raise HTTPException(500, f"Could not save the custom app registry: {exc}") from exc
+
+
+def all_apps() -> dict[str, dict[str, Any]]:
+    return {**APP_CATALOG, **load_custom_apps()}
+
+
+def get_app_entry(app_id: str) -> dict[str, Any]:
+    app = APP_CATALOG.get(app_id)
+    if app is None:
+        app = load_custom_apps().get(app_id)
+    if app is None:
+        raise HTTPException(404, "App not found in the NexthiraHome catalog.")
+    return app
+
+
+def _validated_container_port(value: Any) -> int:
+    try:
+        port = int(value)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Container port must be a number.")
+    if port < 1 or port > 65535:
+        raise HTTPException(400, "Container port must be between 1 and 65535.")
+    return port
+
+
+def _parse_custom_ports(raw: Any) -> list[dict[str, Any]]:
+    ports: list[dict[str, Any]] = []
+    if not str(raw or "").strip():
+        return ports
+    for line in str(raw).splitlines():
+        value = line.strip()
+        if not value:
+            continue
+        match = re.fullmatch(r"(\d{1,5})\s*:\s*(\d{1,5})(?:\s*/\s*(tcp|udp))?", value, flags=re.IGNORECASE)
+        if not match:
+            raise HTTPException(400, f"Invalid port mapping '{value}'. Use host:container/tcp or host:container/udp.")
+        host = validate_port(match.group(1), 8080)
+        container = _validated_container_port(match.group(2))
+        protocol = (match.group(3) or "tcp").lower()
+        ports.append({"container": container, "protocol": protocol, "host": host, "primary": False, "label": f"Port {container}/{protocol}"})
+    if len(ports) > 12:
+        raise HTTPException(400, "A custom app can define at most 12 additional port mappings.")
+    return ports
+
+
+def _parse_custom_mounts(raw: Any) -> list[dict[str, str]]:
+    mounts: list[dict[str, str]] = []
+    if not str(raw or "").strip():
+        return [{"folder": "data", "container": "/data"}]
+    folders: set[str] = set()
+    for line in str(raw).splitlines():
+        value = line.strip()
+        if not value:
+            continue
+        folder, separator, target = value.partition(":")
+        folder = folder.strip()
+        target = target.strip()
+        target_path = Path(target)
+        if not separator or not _CUSTOM_VOLUME_FOLDER_RE.fullmatch(folder):
+            raise HTTPException(400, f"Invalid volume mapping '{value}'. Use folder:/container/path.")
+        if not target.startswith("/") or ".." in target_path.parts or not target_path.parts:
+            raise HTTPException(400, f"Invalid container path in volume mapping '{value}'.")
+        if folder in folders:
+            raise HTTPException(400, f"Duplicate persistent folder '{folder}'.")
+        folders.add(folder)
+        mounts.append({"folder": folder, "container": target})
+    if len(mounts) > 12:
+        raise HTTPException(400, "A custom app can define at most 12 persistent volume mappings.")
+    return mounts
+
+
+def _parse_custom_environment(raw: Any) -> list[str]:
+    environment: list[str] = []
+    keys: set[str] = set()
+    if not str(raw or "").strip():
+        return environment
+    for line in str(raw).splitlines():
+        value = line.strip()
+        if not value:
+            continue
+        key, separator, item_value = value.partition("=")
+        key = key.strip()
+        if not separator or not _CUSTOM_ENV_KEY_RE.fullmatch(key):
+            raise HTTPException(400, f"Invalid environment variable '{value}'. Use KEY=value.")
+        if key in keys:
+            raise HTTPException(400, f"Duplicate environment variable '{key}'.")
+        if len(item_value) > 4096:
+            raise HTTPException(400, f"Environment variable '{key}' is too long.")
+        keys.add(key)
+        environment.append(f"{key}={item_value}")
+    if len(environment) > 40:
+        raise HTTPException(400, "A custom app can define at most 40 environment variables.")
+    return environment
+
+
+def create_custom_app(body: dict[str, Any]) -> dict[str, Any]:
+    name = str(body.get("name") or "").strip()
+    image = str(body.get("image") or "").strip()
+    description = str(body.get("description") or "").strip()
+    category = str(body.get("category") or "Custom").strip() or "Custom"
+    icon = str(body.get("icon") or "📦").strip() or "📦"
+    if not 2 <= len(name) <= 80:
+        raise HTTPException(400, "App name must contain between 2 and 80 characters.")
+    if not _CUSTOM_IMAGE_RE.fullmatch(image):
+        raise HTTPException(400, "Enter a valid Docker image reference, for example ghcr.io/owner/app:latest.")
+    if len(description) > 240 or len(category) > 32 or len(icon) > 12:
+        raise HTTPException(400, "Description, category, or icon is too long.")
+    host_port = validate_port(body.get("host_port"), 8080)
+    container_port = _validated_container_port(body.get("container_port", 80))
+    additional_ports = _parse_custom_ports(body.get("additional_ports"))
+    ports = [{"container": container_port, "protocol": "tcp", "host": host_port, "primary": True, "label": "Web UI"}] + additional_ports
+    used_ports: set[tuple[int, str]] = set()
+    for binding in ports:
+        key = (int(binding["host"]), str(binding["protocol"]))
+        if key in used_ports:
+            raise HTTPException(400, f"Host port {key[0]}/{key[1]} is mapped more than once.")
+        used_ports.add(key)
+    mounts = _parse_custom_mounts(body.get("volumes"))
+    environment = _parse_custom_environment(body.get("environment"))
+    apps = load_custom_apps()
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:42] or "app"
+    app_id = f"custom-{slug}"
+    if app_id in APP_CATALOG or app_id in apps:
+        app_id = f"{app_id[:40]}-{uuid.uuid4().hex[:6]}"
+    app = {
+        "name": name,
+        "description": description or "Custom Docker application.",
+        "category": category,
+        "icon": icon,
+        "image": image,
+        "architectures": ["any"],
+        "resource_level": "custom",
+        "default_port": host_port,
+        "ports": ports,
+        "mounts": mounts,
+        "environment": environment,
+        "media_mount": False,
+        "storage_note": "Persistent folders are kept under NexthiraHome application storage.",
+        "security_note": "Only use trusted container images. Environment values are stored in a root-only registry and Docker container configuration.",
+        "is_custom": True,
+    }
+    apps[app_id] = app
+    save_custom_apps(apps)
+    return {"id": app_id, "name": name, "created": True}
+
+
+def remove_custom_app(app_id: str) -> dict[str, Any]:
+    apps = load_custom_apps()
+    if app_id not in apps:
+        raise HTTPException(404, "Custom app definition not found.")
+    if shutil.which("docker"):
+        runtime = docker_runtime()
+        if runtime["installed"] and not runtime["running"]:
+            raise HTTPException(409, "Start Docker Engine first so NexthiraHome can verify that this custom app is not installed.")
+        inspect = command(["docker", "inspect", CONTAINER_PREFIX + app_id], timeout=8)
+        if inspect.returncode == 0:
+            raise HTTPException(409, "Uninstall the custom app container before removing its catalog definition.")
+    removed = apps.pop(app_id)
+    save_custom_apps(apps)
+    return {"id": app_id, "name": removed.get("name", app_id), "removed": True}
 
 
 _operations: dict[str, dict[str, Any]] = {}
@@ -192,8 +527,9 @@ def normalize_architecture(value: str | None = None) -> str:
 
 def validate_app_id(value: Any) -> str:
     app_id = str(value or "").strip().lower()
-    if app_id not in APP_CATALOG:
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", app_id):
         raise HTTPException(404, "App not found in the NexthiraHome catalog.")
+    get_app_entry(app_id)
     return app_id
 
 
@@ -208,9 +544,9 @@ def validate_port(value: Any, default: int) -> int:
 
 
 def app_compatibility(app_id: str, architecture: str | None = None) -> dict[str, Any]:
-    app = APP_CATALOG[app_id]
+    app = get_app_entry(app_id)
     current = normalize_architecture(architecture)
-    supported = current in app["architectures"]
+    supported = "any" in app["architectures"] or current in app["architectures"]
     return {
         "compatible": supported,
         "architecture": current,
@@ -327,7 +663,7 @@ def ensure_app_data(app_id: str, data_root: Path) -> Path:
     if app_dir.exists() and app_dir.is_symlink():
         raise HTTPException(400, "Application data directory cannot be a symbolic link.")
     app_dir.mkdir(parents=True, exist_ok=True)
-    for mount in APP_CATALOG[app_id]["mounts"]:
+    for mount in get_app_entry(app_id)["mounts"]:
         target = app_dir / mount["folder"]
         if target.exists() and target.is_symlink():
             raise HTTPException(400, "Application data contains an unexpected symbolic link.")
@@ -341,7 +677,7 @@ def ensure_app_data(app_id: str, data_root: Path) -> Path:
 
 
 def install_command(app_id: str, host_port: int, app_dir: Path, media_path: Path | None = None) -> list[str]:
-    app = APP_CATALOG[app_id]
+    app = get_app_entry(app_id)
     args = [
         "docker", "run", "--detach",
         "--name", CONTAINER_PREFIX + app_id,
@@ -356,7 +692,9 @@ def install_command(app_id: str, host_port: int, app_dir: Path, media_path: Path
         host_path = app_dir / mount["folder"]
         args.extend(["--volume", f"{host_path}:{mount['container']}"])
     if media_path is not None:
-        args.extend(["--volume", f"{media_path}:/media:ro"])
+        args.extend(["--volume", f"{media_path}:{app.get('media_container_path', '/media')}:ro"])
+    if app.get("user"):
+        args.extend(["--user", str(app["user"])])
     for item in app["environment"]:
         args.extend(["--env", item])
     args.append(app["image"])
@@ -440,6 +778,7 @@ def installed_apps() -> list[dict[str, Any]]:
     if result.returncode:
         return []
     installed: list[dict[str, Any]] = []
+    catalog = all_apps()
     for container_name in result.stdout.splitlines()[:50]:
         container_name = container_name.strip()
         if not container_name.startswith(CONTAINER_PREFIX):
@@ -453,8 +792,9 @@ def installed_apps() -> list[dict[str, Any]]:
             continue
         labels = ((info.get("Config") or {}).get("Labels") or {})
         app_id = labels.get("io.nexthira.app")
-        if app_id not in APP_CATALOG:
+        if app_id not in catalog:
             continue
+        app = catalog[app_id]
         state = info.get("State") or {}
         ports: list[dict[str, Any]] = []
         bindings = ((info.get("NetworkSettings") or {}).get("Ports") or {})
@@ -468,7 +808,7 @@ def installed_apps() -> list[dict[str, Any]]:
                     })
                 except (TypeError, ValueError):
                     continue
-        primary_spec = next((binding for binding in APP_CATALOG[app_id]["ports"] if binding.get("primary")), None)
+        primary_spec = next((binding for binding in app["ports"] if binding.get("primary")), None)
         primary_key = f"{primary_spec['container']}/{primary_spec['protocol']}" if primary_spec else None
         primary_bindings = bindings.get(primary_key, []) if primary_key else []
         try:
@@ -477,14 +817,15 @@ def installed_apps() -> list[dict[str, Any]]:
             primary = None
         installed.append({
             "id": app_id,
-            "name": APP_CATALOG[app_id]["name"],
+            "name": app["name"],
             "container": container_name,
             "image": (info.get("Config") or {}).get("Image", APP_CATALOG[app_id]["image"]),
             "state": state.get("Status", "unknown"),
             "status": state.get("Error") or state.get("Status", "unknown"),
             "ports": ports,
             "primary_port": primary,
-            "data_path": next((mount.get("Source") for mount in info.get("Mounts", []) if mount.get("Destination") in {item["container"] for item in APP_CATALOG[app_id]["mounts"]}), None),
+            "data_path": next((mount.get("Source") for mount in info.get("Mounts", []) if mount.get("Destination") in {item["container"] for item in app["mounts"]}), None),
+            "custom": bool(app.get("is_custom")),
         })
     installed.sort(key=lambda item: item["name"].casefold())
     return installed
@@ -526,7 +867,7 @@ def start_app_install(app_id: str, body: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(400, compatibility["reason"])
     if any(item["id"] == app_id for item in installed_apps()):
         raise HTTPException(409, "This app is already installed.")
-    app = APP_CATALOG[app_id]
+    app = get_app_entry(app_id)
     host_port = validate_port(body.get("port"), app["default_port"])
     for binding in app["ports"]:
         port = host_port if binding.get("primary") else int(binding["host"])
@@ -589,7 +930,7 @@ def build_app_store_router(
         architecture = runtime["architecture"]
         catalog = []
         installed_ids = {item["id"] for item in installed_apps()} if runtime["running"] else set()
-        for app_id, app in APP_CATALOG.items():
+        for app_id, app in all_apps().items():
             item = {key: value for key, value in app.items() if key not in {"mounts", "environment"}}
             item.update({"id": app_id, **app_compatibility(app_id, architecture), "installed": app_id in installed_ids})
             catalog.append(item)
@@ -613,6 +954,19 @@ def build_app_store_router(
         require_auth(request)
         require_post_origin(request)
         return start_runtime_service()
+
+    @router.post("/custom")
+    async def app_custom_create(request: Request):
+        require_auth(request)
+        require_post_origin(request)
+        body = json_body(await request.json())
+        return create_custom_app(body)
+
+    @router.delete("/custom/{app_id}")
+    async def app_custom_remove(app_id: str, request: Request):
+        require_auth(request)
+        require_post_origin(request)
+        return remove_custom_app(validate_app_id(app_id))
 
     @router.post("/{app_id}/install")
     async def app_install(app_id: str, request: Request):
