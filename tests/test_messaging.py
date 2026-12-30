@@ -141,10 +141,10 @@ class MessagingTests(unittest.TestCase):
             }
         }
         attachment = {"id": "large-attachment-reference-123", "name": "music-scraper-api.zip"}
-        with patch.object(messaging, "_is_allowed", return_value=True), \\
-             patch.object(messaging, "_read_config", return_value={"telegram_token": "bot-token"}), \\
-             patch.object(messaging, "_download_telegram_file", return_value=b"PK\\x03\\x04archive") as download, \\
-             patch.object(messaging, "_prepare_gateway_attachment", return_value=attachment) as prepare, \\
+        with patch.object(messaging, "_is_allowed", return_value=True), \
+             patch.object(messaging, "_read_config", return_value={"telegram_token": "bot-token"}), \
+             patch.object(messaging, "_download_telegram_file", return_value=b"PK\\x03\\x04archive") as download, \
+             patch.object(messaging, "_prepare_gateway_attachment", return_value=attachment) as prepare, \
              patch.object(messaging, "_handle_incoming", new_callable=AsyncMock) as incoming:
             asyncio.run(messaging._handle_telegram_update(update))
         download.assert_called_once_with("bot-token", "large-telegram-file")
