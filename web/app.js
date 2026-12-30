@@ -1578,7 +1578,7 @@ function renderAppStore(data){
  $("#app-catalog-grid").innerHTML=visible.map(app=>{
   const installed=Boolean(app.installed),compatible=app.compatible!==false,port=(app.ports||[])[0],portText=port?(port.label?port.label+" · ":"")+port.host:"Port —",status=installed?"Terpasang":compatible?"Tersedia":"Tidak didukung",tone=installed?"pill-ok":compatible?"pill-muted":"pill-warn";
   const note=!compatible?(app.reason||"Tidak kompatibel dengan perangkat ini."):app.security_note||"";
-  return '<article class="card card-hover p-5 flex flex-col justify-between gap-4"><div class="space-y-3"><div class="flex items-start justify-between gap-2"><div class="flex items-center gap-3.5">'+appSquircle(app.id,app.icon)+'<div><strong class="block text-[15.5px] font-bold">'+esc(app.name)+'</strong><span class="text-[12px]" style="color:var(--text-3);">'+esc(app.category||"Aplikasi")+(app.resource_level?" • "+esc(app.resource_level):"")+'</span></div></div><span class="pill '+tone+'">'+status+'</span></div><p class="text-[13px] leading-relaxed" style="color:var(--text-2);">'+esc(app.description)+'</p>'+(note?'<p class="text-[11.5px] leading-relaxed" style="color:'+(app.security_note?"var(--warn)":"var(--text-3)")+';">'+esc(note)+'</p>':"")+(app.image?'<div class="text-[11px] font-mono truncate" style="color:var(--text-3);">'+esc(app.image)+'</div>':"")+'</div><div class="pt-3.5 border-t flex items-center justify-between gap-2" style="border-color:var(--line-soft);"><span class="text-[12px] font-mono" style="color:var(--text-3);">'+esc(portText)+'</span><button class="btn btn-sm '+(!installed&&ready&&compatible?"btn-primary":"")+'" data-app-install="'+esc(app.id)+'" '+(installed||!ready||!compatible?"disabled":"")+'>'+(installed?"Sudah ada":compatible?"Pasang":"Tidak tersedia")+'</button></div></article>';
+  return '<article class="card card-hover p-5 flex flex-col justify-between gap-4"><div class="space-y-3"><div class="flex items-start justify-between gap-2"><div class="flex items-center gap-3.5">'+appSquircle(app.id,app.icon)+'<div><strong class="block text-[15.5px] font-bold">'+esc(app.name)+'</strong><span class="text-[12px]" style="color:var(--text-3);">'+esc(app.category||"Aplikasi")+(app.resource_level?" • "+esc(app.resource_level):"")+'</span></div></div><div class="flex items-center gap-1.5"><span class="pill '+tone+'">'+status+'</span>'+(app.is_custom?'<span class="pill pill-muted">CUSTOM</span>':"")+'</div></div><p class="text-[13px] leading-relaxed" style="color:var(--text-2);">'+esc(app.description)+'</p>'+(note?'<p class="text-[11.5px] leading-relaxed" style="color:'+(app.security_note?"var(--warn)":"var(--text-3)")+';">'+esc(note)+'</p>':"")+(app.image?'<div class="text-[11px] font-mono truncate" style="color:var(--text-3);">'+esc(app.image)+'</div>':"")+'</div><div class="pt-3.5 border-t flex items-center justify-between gap-2" style="border-color:var(--line-soft);"><span class="text-[12px] font-mono" style="color:var(--text-3);">'+esc(portText)+'</span><button class="btn btn-sm '+(!installed&&ready&&compatible?"btn-primary":"")+'" data-app-install="'+esc(app.id)+'" '+(installed||!ready||!compatible?"disabled":"")+'>'+(installed?"Sudah ada":compatible?"Pasang":"Tidak tersedia")+'</button>'+(app.is_custom&&!installed?'<button class="btn btn-sm btn-danger" data-app-custom-remove="'+esc(app.id)+'">Hapus</button>':"")+'</div></div></article>';
  }).join("")||'<div class="p-10 text-center text-[13.5px]" style="color:var(--text-3);">Tidak ada aplikasi pada kategori ini.</div>';
  const installed=data.installed||[];$("#app-installed-count").textContent=installed.length+" aplikasi";
  $("#app-installed-list").innerHTML=installed.map(a=>{const running=a.state==="running"||a.status==="running",port=a.primary_port||a.port||null,icon=(catalog.find(x=>x.id===a.id)||{}).icon,access=port?'<a class="btn btn-sm" href="'+esc(location.protocol+"//"+location.hostname+":"+port)+'" target="_blank" rel="noopener">Buka</a>':"";return '<div class="px-5 py-4 flex flex-wrap items-center justify-between gap-3 hover:bg-[var(--surface-2)] transition-colors"><div class="flex items-center gap-3.5 min-w-0">'+appSquircle(a.id,icon,'!w-11 !h-11')+'<div class="min-w-0"><div class="flex flex-wrap items-center gap-2"><strong class="text-[14.5px]">'+esc(a.name)+'</strong><span class="pill '+(running?"pill-ok":"pill-warn")+'">'+(running?"Jalan":"Berhenti")+'</span></div><div class="text-[12px] mt-0.5 truncate" style="color:var(--text-3);">'+(port?"Port :"+esc(port):"Tidak ada port web")+(a.data_dir?" • "+esc(a.data_dir):"")+'</div></div></div><div class="flex flex-wrap gap-1.5">'+access+'<button class="btn btn-sm" data-app-action="'+(running?"stop":"start")+'" data-app-id="'+esc(a.id)+'">'+(running?"Stop":"Start")+'</button><button class="btn btn-sm" data-app-action="restart" data-app-id="'+esc(a.id)+'">Restart</button><button class="btn btn-sm" data-app-logs="'+esc(a.id)+'" data-app-name="'+esc(a.name)+'">Log</button><button class="btn btn-sm btn-danger" data-app-uninstall="'+esc(a.id)+'">Hapus</button></div></div>';}).join("")||'<div class="p-10 text-center text-[13.5px]" style="color:var(--text-3);">Belum ada aplikasi yang dipasang.</div>';
@@ -1670,6 +1670,49 @@ async function handleInstalledAppClick(event) {
 function APP_NAME_FOR_ID(appId) {
   const app = state.appStoreData && (state.appStoreData.catalog || []).find(item => item.id === appId);
   return app ? app.name : appId;
+}
+
+function openCustomAppModal(){
+  $("#app-custom-form").reset();
+  $("#app-custom-host-port").value="18080";
+  $("#app-custom-container-port").value="80";
+  $("#app-custom-modal").classList.remove("hidden");
+}
+
+async function submitCustomApp(event){
+  event.preventDefault();
+  const button=$("#app-custom-submit");
+  button.disabled=true;
+  try{
+    const result=await api("/api/apps/custom",{method:"POST",body:{
+      name:$("#app-custom-name").value.trim(),
+      image:$("#app-custom-image").value.trim(),
+      description:$("#app-custom-description").value.trim(),
+      category:$("#app-custom-category").value.trim()||"Custom",
+      icon:$("#app-custom-icon").value.trim()||"📦",
+      host_port:Number($("#app-custom-host-port").value),
+      container_port:Number($("#app-custom-container-port").value),
+      additional_ports:$("#app-custom-ports").value,
+      volumes:$("#app-custom-volumes").value,
+      environment:$("#app-custom-environment").value
+    }});
+    $("#app-custom-modal").classList.add("hidden");
+    $("#app-custom-form").reset();
+    toast("Custom app "+(result.name||"")+" ditambahkan ke katalog.");
+    await loadAppStore();
+  }catch(error){toast(error.message,true);}
+  finally{button.disabled=false;}
+}
+
+async function removeCustomAppFromCatalog(appId){
+  const app=(state.appStoreData?.catalog||[]).find(item=>item.id===appId);
+  if(!app||!app.is_custom||app.installed)return;
+  if(!await dialogConfirm("Hapus definisi custom app "+app.name+" dari katalog?"))return;
+  try{
+    await api("/api/apps/custom/"+encodeURIComponent(appId),{method:"DELETE",body:{}});
+    toast("Custom app dihapus dari katalog.");
+    await loadAppStore();
+  }catch(error){toast(error.message,true);}
 }
 
 async function appRuntimeAction() {
@@ -2532,11 +2575,21 @@ $("#monitor-alert-list").addEventListener("click", async event => {
 $("#app-update-check").addEventListener("click", () => loadAppUpdate(true).catch(error => toast(error.message,true)));
 $("#app-store-refresh").addEventListener("click", () => loadAppStore().catch(error => toast(error.message,true)));
 $("#app-runtime-action").addEventListener("click", appRuntimeAction);
+$("#app-add-custom").addEventListener("click", openCustomAppModal);
+$("#app-custom-form").addEventListener("submit", submitCustomApp);
+$("#app-custom-close").addEventListener("click", () => $("#app-custom-modal").classList.add("hidden"));
+$("#app-custom-cancel").addEventListener("click", () => $("#app-custom-modal").classList.add("hidden"));
+$("#app-custom-modal").addEventListener("click", event => { if(event.target===$("#app-custom-modal"))$("#app-custom-modal").classList.add("hidden"); });
 $("#app-install-form").addEventListener("submit", submitAppInstall);
 $("#app-install-close").addEventListener("click", () => { $("#app-install-modal").classList.add("hidden"); state.appInstallTarget = null; });
 $("#app-install-cancel").addEventListener("click", () => { $("#app-install-modal").classList.add("hidden"); state.appInstallTarget = null; });
 $("#app-install-modal").addEventListener("click", event => { if (event.target === $("#app-install-modal")) { $("#app-install-modal").classList.add("hidden"); state.appInstallTarget = null; } });
-$("#app-catalog-grid").addEventListener("click", event => { const button = event.target.closest("[data-app-install]"); if (button) openAppInstall(button.dataset.appInstall); });
+$("#app-catalog-grid").addEventListener("click", async event => {
+  const remove=event.target.closest("[data-app-custom-remove]");
+  if(remove){await removeCustomAppFromCatalog(remove.dataset.appCustomRemove);return;}
+  const button=event.target.closest("[data-app-install]");
+  if(button)openAppInstall(button.dataset.appInstall);
+});
 $("#app-installed-list").addEventListener("click", handleInstalledAppClick);
 $("#app-logs-close").addEventListener("click", () => $("#app-logs-modal").classList.add("hidden"));
 $("#app-logs-modal").addEventListener("click", event => { if (event.target === $("#app-logs-modal")) $("#app-logs-modal").classList.add("hidden"); });
