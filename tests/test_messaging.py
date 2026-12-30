@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import tempfile
 import unittest
@@ -7,11 +8,13 @@ from unittest.mock import AsyncMock, patch
 
 from fastapi import HTTPException
 
-from nexthira_home import messaging
+from nexthira_home import ai_assistant, messaging
 
 
 class MessagingTests(unittest.TestCase):
     def setUp(self):
+        with ai_assistant._PENDING_AGENT_ATTACHMENTS_LOCK:
+            ai_assistant._PENDING_AGENT_ATTACHMENTS.clear()
         self.temp = tempfile.TemporaryDirectory()
         self.config_path = Path(self.temp.name) / "messaging.json"
         self.data_dir = Path(self.temp.name) / "data"
@@ -21,6 +24,8 @@ class MessagingTests(unittest.TestCase):
         self.data_patch.start()
 
     def tearDown(self):
+        with ai_assistant._PENDING_AGENT_ATTACHMENTS_LOCK:
+            ai_assistant._PENDING_AGENT_ATTACHMENTS.clear()
         self.config_patch.stop()
         self.data_patch.stop()
         self.temp.cleanup()
@@ -100,6 +105,87 @@ class MessagingTests(unittest.TestCase):
             asyncio.run(messaging._handle_incoming("telegram", "1005", "1005", "User", "/start"))
         self.assertIn("NexthiraHome AI Agent is ready", send.await_args.args[2])
         self.assertNotIn("CPU", send.await_args.args[2])
+
+    def test_telegram_document_is_forwarded_to_the_agent(self):
+        update = {
+            "message": {
+                "chat": {"id": 1201, "type": "private"},
+                "from": {"id": 1201, "first_name": "Test"},
+                "document": {"file_id": "telegram-file", "file_name": "notes.txt", "file_size": 5},
+                "caption": "Review this file.",
+            }
+        }
+        attachment = {"id": "attachment-reference-123456", "name": "notes.txt"}
+        with patch.object(messaging, "_is_allowed", return_value=True), \\
+             patch.object(messaging, "_read_config", return_value={"telegram_token": "bot-token"}), \\
+             patch.object(messaging, "_download_telegram_file", return_value=b"notes") as download, \\
+             patch.object(messaging, "_prepare_gateway_attachment", return_value=attachment) as prepare, \\
+             patch.object(messaging, "_handle_incoming", new_callable=AsyncMock) as incoming:
+            asyncio.run(messaging._handle_telegram_update(update))
+        download.assert_called_once_with("bot-token", "telegram-file")
+        prepare.assert_called_once_with("notes.txt", b"notes")
+        incoming.assert_awaited_once()
+        self.assertEqual(incoming.await_args.args[0:5], ("telegram", "1201", "1201", "Test", "Review this file."))
+        self.assertEqual(incoming.await_args.args[5], [attachment])
+
+    def test_unpaired_telegram_media_is_not_downloaded(self):
+        update = {
+            "message": {
+                "chat": {"id": 1202, "type": "private"},
+                "from": {"id": 1202, "first_name": "Waiting"},
+                "photo": [{"file_id": "private-photo", "file_size": 50}],
+            }
+        }
+        with patch.object(messaging, "_is_allowed", return_value=False), \\
+             patch.object(messaging, "_download_telegram_file") as download, \\
+             patch.object(messaging, "_handle_incoming", new_callable=AsyncMock) as incoming:
+            asyncio.run(messaging._handle_telegram_update(update))
+        download.assert_not_called()
+        incoming.assert_awaited_once()
+        self.assertIn("attached file", incoming.await_args.args[4].lower())
+
+    def test_whatsapp_media_event_is_converted_into_an_agent_attachment(self):
+        encoded = base64.b64encode(b"WhatsApp document content").decode("ascii")
+        event = {
+            "event": "message",
+            "chat_id": "628123@s.whatsapp.net",
+            "name": "WhatsApp User",
+            "text": "Summarize this.",
+            "attachment": {"name": "notes.txt", "data": encoded},
+        }
+
+        class FakeStdout:
+            def __init__(self):
+                self.lines = [(json.dumps(event) + "\\n").encode("utf-8"), b""]
+            async def readline(self):
+                return self.lines.pop(0)
+
+        class FakeProcess:
+            stdout = FakeStdout()
+
+        descriptor = {"id": "wa-attachment-reference-123", "name": "notes.txt"}
+        with patch.object(messaging, "_is_allowed", return_value=True), \\
+             patch.object(ai_assistant, "prepare_agent_attachment", return_value=descriptor) as prepare, \\
+             patch.object(messaging, "_handle_incoming", new_callable=AsyncMock) as incoming:
+            asyncio.run(messaging._read_whatsapp_events(FakeProcess()))
+        prepare.assert_called_once_with("notes.txt", encoded)
+        incoming.assert_awaited_once()
+        self.assertEqual(incoming.await_args.args[0], "whatsapp")
+        self.assertEqual(incoming.await_args.args[5], [descriptor])
+
+    def test_agent_reply_passes_gateway_attachments_through_shared_validation(self):
+        attachment = ai_assistant.prepare_agent_attachment(
+            "gateway.txt", base64.b64encode(b"Gateway file text").decode("ascii")
+        )
+        with patch.object(ai_assistant, "complete_agent_chat", return_value={"message": "File analyzed."}) as complete:
+            answer = asyncio.run(messaging._agent_reply("telegram", "1203", "Analyze it.", [attachment]))
+        self.assertEqual(answer, "File analyzed.")
+        validated = complete.call_args.args[0]
+        self.assertIn("Gateway file text", validated[0]["content"])
+        stored = json.loads(self.config_path.read_text(encoding="utf-8"))
+        saved = stored["sessions"]["telegram:1203"][0]
+        self.assertEqual(saved["attachments"][0]["id"], attachment["id"])
+        self.assertGreater(saved["attachments_expires_at"], 0)
 
     def test_node_major_parser(self):
         self.assertEqual(messaging._node_major("v22.12.0"), 22)
