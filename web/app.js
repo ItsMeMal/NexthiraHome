@@ -1708,7 +1708,7 @@ async function submitCustomApp(event){
 async function removeCustomAppFromCatalog(appId){
   const app=(state.appStoreData?.catalog||[]).find(item=>item.id===appId);
   if(!app||!app.is_custom||app.installed)return;
-  if(!await dialogConfirm("Hapus definisi custom app "+app.name+" dari katalog?"))return;
+  if(!await dialogConfirm("Hapus definisi "+app.name+" dari katalog? Direktori data aplikasi tidak ikut dihapus."))return;
   try{
     await api("/api/apps/custom/"+encodeURIComponent(appId),{method:"DELETE",body:{}});
     toast("Custom app dihapus dari katalog.");
