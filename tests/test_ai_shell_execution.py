@@ -61,6 +61,9 @@ class AIAgentShellExecutionTests(unittest.TestCase):
             "Run this script on the host.",
             "Could you deploy this project?",
             "Please execute the attached ZIP deployment.",
+            "Gas.",
+            "Lanjutkan.",
+            "Do it.",
         ):
             with self.subTest(message=message):
                 self.assertTrue(ai_assistant._explicit_agent_write_request(
@@ -75,6 +78,9 @@ class AIAgentShellExecutionTests(unittest.TestCase):
             "Apakah perlu deploy aplikasi ini?",
             "Jangan jalankan command apa pun.",
             "I am thinking about deploying this later.",
+            "I am planning to deploy this later.",
+            "What happens if I deploy this?",
+            "Do you know how to deploy this?",
         ):
             with self.subTest(message=message):
                 self.assertFalse(ai_assistant._explicit_agent_write_request(
