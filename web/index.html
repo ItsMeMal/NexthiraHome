@@ -25,8 +25,8 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" href="/assets/app-icon-192.png" />
   <link rel="stylesheet" href="/assets/feature-components.css?v=20261222-file-editor-ai-1">
-  <link rel="stylesheet" href="/assets/proxmox-monitoring.css?v=20261230-monitoring-bot-1">
-  <link rel="stylesheet" href="/assets/monitoring-bot.css?v=20261230-monitoring-bot-1">
+  <link rel="stylesheet" href="/assets/proxmox-monitoring.css?v=20261230-ai-shell-1">
+  <link rel="stylesheet" href="/assets/monitoring-bot.css?v=20261230-ai-shell-1">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css">
@@ -1294,7 +1294,12 @@
               <div id="ai-agent-skill-list" class="space-y-2 max-h-64 overflow-y-auto"><p class="text-[12px]" style="color:var(--text-3);">No skills saved yet.</p></div>
             </section>
           </div>
-          <p class="text-[10.5px] leading-relaxed" style="color:var(--text-3);">Memories and skills are stored locally with restricted file permissions. Credentials and secret-like values are rejected as memories. The agent cannot run arbitrary shell commands or execute skill text.</p>
+          <section class="rounded-2xl border p-4 space-y-2" id="ai-agent-shell-access" style="border-color:var(--line-soft);background:var(--surface-2);">
+            <div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-bold text-[13px]">Terminal & deployment access</h3><span class="pill pill-warn">Approval required</span></div>
+            <p class="text-[11px] leading-relaxed" style="color:var(--text-2);">AI Agent dapat menyiapkan command shell untuk deploy repository, install dependency, build, dan maintenance. Setiap command ditampilkan lengkap di percakapan dan tidak dijalankan sebelum kamu menyetujuinya.</p>
+            <p class="text-[10px] leading-relaxed" style="color:var(--warn);">Command berjalan dengan permission OS milik service NexthiraHome. Pada instalasi systemd, service berjalan sebagai root. Periksa command dan direktori kerjanya sebelum menyetujui.</p>
+          </section>
+          <p class="text-[10.5px] leading-relaxed" style="color:var(--text-3);">Memories and skills are stored locally with restricted file permissions. Credentials and secret-like values are rejected as memories. Skill text remains non-executable.</p>
         </section>
         <section class="card p-5 sm:p-6 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
@@ -2493,8 +2498,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/markdown/markdown.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/searchcursor.min.js"></script>
-  <script src="/assets/i18n.js?v=20261230-monitoring-bot-1"></script>
-  <script src="/assets/app.js?v=20261230-monitoring-bot-1"></script>
+  <script src="/assets/i18n.js?v=20261230-ai-shell-1"></script>
+  <script src="/assets/app.js?v=20261230-ai-shell-1"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
