@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import zipfile
+import xml.etree.ElementTree as ET
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -596,54 +597,111 @@ def _extract_agent_document(name: str, raw: bytes) -> tuple[str, str]:
         if not raw.startswith(b"PK") or not _office_archive_is_safe(raw):
             raise HTTPException(415, "This Office file is invalid or exceeds safe archive limits.")
         try:
-            if suffix == ".docx":
-                from docx import Document
-                document = Document(io.BytesIO(raw))
-                parts = [paragraph.text for paragraph in document.paragraphs if paragraph.text]
-                for table in document.tables[:30]:
-                    for row in table.rows[:100]:
-                        parts.append(" | ".join(cell.text for cell in row.cells))
-                return "\n".join(parts), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                if suffix == ".docx":
+                    root = ET.fromstring(archive.read("word/document.xml"))
+                    paragraphs = []
+                    for paragraph in root.iter():
+                        if paragraph.tag.rsplit("}", 1)[-1] == "p":
+                            text = "".join(
+                                node.text or "" for node in paragraph.iter()
+                                if node.tag.rsplit("}", 1)[-1] == "t"
+                            )
+                            if text:
+                                paragraphs.append(text)
+                    return "\n".join(paragraphs), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
-            if suffix == ".xlsx":
-                from openpyxl import load_workbook
-                workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
-                parts = []
-                try:
-                    for sheet in workbook.worksheets[:30]:
-                        parts.append("## Sheet: " + sheet.title)
-                        for row_number, row in enumerate(sheet.iter_rows(values_only=True), start=1):
-                            if row_number > 250:
+                if suffix == ".xlsx":
+                    shared_strings = []
+                    if "xl/sharedStrings.xml" in archive.namelist():
+                        shared_root = ET.fromstring(archive.read("xl/sharedStrings.xml"))
+                        for entry in shared_root:
+                            if entry.tag.rsplit("}", 1)[-1] == "si":
+                                shared_strings.append("".join(
+                                    node.text or "" for node in entry.iter()
+                                    if node.tag.rsplit("}", 1)[-1] == "t"
+                                ))
+                    workbook = ET.fromstring(archive.read("xl/workbook.xml"))
+                    relationships = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+                    rel_targets = {
+                        relation.attrib.get("Id", ""): relation.attrib.get("Target", "")
+                        for relation in relationships
+                    }
+                    parts = []
+                    for sheet in workbook.iter():
+                        if sheet.tag.rsplit("}", 1)[-1] != "sheet":
+                            continue
+                        title = sheet.attrib.get("name", "Sheet")
+                        rel_id = next(
+                            (value for key, value in sheet.attrib.items()
+                             if key.rsplit("}", 1)[-1] == "id"),
+                            "",
+                        )
+                        target = rel_targets.get(rel_id, "")
+                        if not target:
+                            continue
+                        sheet_path = target.lstrip("/")
+                        if not sheet_path.startswith("xl/"):
+                            sheet_path = "xl/" + sheet_path.lstrip("./")
+                        sheet_root = ET.fromstring(archive.read(sheet_path))
+                        parts.append("## Sheet: " + title)
+                        row_count = 0
+                        for row in sheet_root.iter():
+                            if row.tag.rsplit("}", 1)[-1] != "row":
+                                continue
+                            row_count += 1
+                            if row_count > 250:
                                 parts.append("[Sheet truncated after 250 rows.]")
                                 break
-                            values = ["" if value is None else str(value) for value in row[:40]]
+                            values = []
+                            for cell in list(row)[:40]:
+                                if cell.tag.rsplit("}", 1)[-1] != "c":
+                                    continue
+                                kind = cell.attrib.get("t", "")
+                                value = ""
+                                for child in cell:
+                                    child_name = child.tag.rsplit("}", 1)[-1]
+                                    if child_name == "v":
+                                        value = child.text or ""
+                                        break
+                                    if child_name == "is":
+                                        value = "".join(
+                                            node.text or "" for node in child.iter()
+                                            if node.tag.rsplit("}", 1)[-1] == "t"
+                                        )
+                                        break
+                                if kind == "s" and value:
+                                    try:
+                                        value = shared_strings[int(value)]
+                                    except (ValueError, IndexError):
+                                        value = ""
+                                values.append(value)
                             if any(values):
                                 parts.append(" | ".join(values))
                             if sum(len(part) for part in parts) >= MAX_AGENT_FILE_TEXT_CHARS:
                                 break
-                        if sum(len(part) for part in parts) >= MAX_AGENT_FILE_TEXT_CHARS:
-                            break
-                finally:
-                    workbook.close()
-                return "\n".join(parts), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    return "\n".join(parts), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
-            from pptx import Presentation
-            presentation = Presentation(io.BytesIO(raw))
-            parts = []
-            for slide_number, slide in enumerate(presentation.slides[:80], start=1):
-                parts.append("## Slide " + str(slide_number))
-                for shape in slide.shapes:
-                    if getattr(shape, "has_text_frame", False) and shape.text.strip():
-                        parts.append(shape.text)
-                    if getattr(shape, "has_table", False):
-                        for row in shape.table.rows:
-                            parts.append(" | ".join(cell.text for cell in row.cells))
-            return "\n".join(parts), "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                slide_names = sorted(
+                    (name for name in archive.namelist()
+                     if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)),
+                    key=lambda name: int(re.search(r"slide(\d+)\.xml", name).group(1)),
+                )
+                parts = []
+                for slide_number, slide_name in enumerate(slide_names[:80], start=1):
+                    slide_root = ET.fromstring(archive.read(slide_name))
+                    text = [
+                        node.text or "" for node in slide_root.iter()
+                        if node.tag.rsplit("}", 1)[-1] == "t" and node.text
+                    ]
+                    if text:
+                        parts.append("## Slide " + str(slide_number))
+                        parts.extend(text)
+                return "\n".join(parts), "application/vnd.openxmlformats-officedocument.presentationml.presentation"
         except HTTPException:
             raise
         except Exception as exc:
             raise HTTPException(400, "Could not read this Office document: " + str(exc)[:180]) from exc
-
     raise HTTPException(415, "Unsupported file type. Use PDF, DOCX, XLSX, PPTX, text/source files, or PNG/JPG/WebP images.")
 
 
