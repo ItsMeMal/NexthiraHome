@@ -15,7 +15,9 @@ import shutil
 import signal
 import socket
 import subprocess
+import tempfile
 import time
+import uuid
 import fcntl
 import struct
 import termios
@@ -717,6 +719,70 @@ async def system_info(request: Request):
     }
 
 
+def _terminal_launch_command(shell: str, env: dict[str, str]) -> tuple[list[str], str | None]:
+    """Launch systemd-host terminal shells outside the dashboard service cgroup."""
+    environment = os_compat.detect_environment()
+    systemd_run = shutil.which("systemd-run")
+    if environment.get("init_system") != "systemd" or not systemd_run:
+        return [shell, "-i"], None
+
+    fd, pid_file = tempfile.mkstemp(prefix="nexthira-terminal-", suffix=".pid")
+    os.close(fd)
+    env["NEXTHIRA_TERMINAL_PID_FILE"] = pid_file
+    wrapper_shell = shutil.which("sh") or "/bin/sh"
+    scope_name = f"nexthira-terminal-{uuid.uuid4().hex}.scope"
+    return [
+        systemd_run,
+        "--scope",
+        "--quiet",
+        f"--unit={scope_name}",
+        "--slice=nexthira-terminals.slice",
+        "--",
+        wrapper_shell,
+        "-c",
+        r'printf "%s\n" "$$" > "$NEXTHIRA_TERMINAL_PID_FILE"; exec "$@"',
+        "nexthira-terminal",
+        shell,
+        "-i",
+    ], pid_file
+
+
+def _stop_terminal_shell(process: subprocess.Popen[Any], pid_file: str | None) -> None:
+    """Stop only the interactive shell; leave its background jobs in their own scope."""
+    shell_pid: int | None = None
+    if pid_file:
+        try:
+            shell_pid = int(Path(pid_file).read_text(encoding="ascii").strip())
+        except (OSError, ValueError):
+            shell_pid = None
+
+    if shell_pid is not None:
+        try:
+            os.kill(shell_pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        except OSError:
+            shell_pid = None
+
+    if shell_pid is None and process.poll() is None:
+        process.terminate()
+
+    try:
+        process.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        if shell_pid is not None:
+            try:
+                os.kill(shell_pid, signal.SIGKILL)
+            except OSError:
+                pass
+        if process.poll() is None:
+            process.terminate()
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            process.kill()
+
+
 @app.websocket("/api/terminal")
 async def terminal(websocket: WebSocket):
     origin = websocket.headers.get("origin")
@@ -730,14 +796,20 @@ async def terminal(websocket: WebSocket):
     await websocket.accept()
     master, slave = pty.openpty()
     fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
+    process: subprocess.Popen[Any] | None = None
+    terminal_pid_file: str | None = None
     try:
         shell = TERMINAL_SHELL if Path(TERMINAL_SHELL).exists() else (shutil.which("sh") or "/bin/sh")
-        terminal_cwd = str(Path.home()) if os_compat.detect_environment().get("is_termux") else "/root"
+        terminal_environment = os_compat.detect_environment()
+        terminal_cwd = str(Path.home()) if terminal_environment.get("is_termux") else "/root"
         env = os.environ.copy()
         env.update({"TERM": "xterm-256color", "COLORTERM": "truecolor"})
+        # Each systemd terminal session gets a separate scope. Its child daemons
+        # survive a restart of nexthira-home.service without weakening KillMode.
+        launch_command, terminal_pid_file = _terminal_launch_command(shell, env)
         # Avoid login profiles: Armbian first-login hooks can relaunch account setup.
         process = subprocess.Popen(
-            [shell, "-i"], stdin=slave, stdout=slave, stderr=slave,
+            launch_command, stdin=slave, stdout=slave, stderr=slave,
             cwd=terminal_cwd, env=env, preexec_fn=os.setsid, close_fds=True,
         )
         os.close(slave)
@@ -773,13 +845,20 @@ async def terminal(websocket: WebSocket):
         except Exception:
             pass
         if process.poll() is None:
-            process.terminate()
+            _stop_terminal_shell(process, terminal_pid_file)
     except Exception:
+        if process is not None and process.poll() is None:
+            _stop_terminal_shell(process, terminal_pid_file)
         try:
             await websocket.close(code=1011)
         except Exception:
             pass
     finally:
+        if terminal_pid_file:
+            try:
+                Path(terminal_pid_file).unlink(missing_ok=True)
+            except OSError:
+                pass
         try:
             os.close(master)
         except OSError:

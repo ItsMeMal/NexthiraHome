@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 
-from nexthira_home import app_updates, backup_manager, database_manager, monitoring
+from nexthira_home import app_updates, backup_manager, database_manager, monitoring, server
 from nexthira_home.network_diagnostics import validate_host
 from nexthira_home.storage_manager import validate_mountpoint
 
@@ -107,6 +107,36 @@ class MonitoringFeatureTests(unittest.TestCase):
                 with self.assertRaises(HTTPException):
                     monitoring.update_thresholds({"disk": 101})
 
+
+class TerminalIsolationTests(unittest.TestCase):
+    def test_systemd_terminal_runs_in_a_dedicated_transient_scope(self):
+        env = {}
+        with patch.object(server.os_compat, "detect_environment", return_value={"init_system": "systemd"}):
+            with patch.object(server.shutil, "which", side_effect=lambda name: {
+                "systemd-run": "/usr/bin/systemd-run",
+                "sh": "/usr/bin/sh",
+            }.get(name)):
+                command, pid_file = server._terminal_launch_command("/bin/bash", env)
+        try:
+            self.assertIsNotNone(pid_file)
+            self.assertEqual(command[0], "/usr/bin/systemd-run")
+            self.assertIn("--scope", command)
+            self.assertIn("--slice=nexthira-terminals.slice", command)
+            self.assertTrue(any(item.startswith("--unit=nexthira-terminal-") and item.endswith(".scope") for item in command))
+            self.assertEqual(command[-2:], ["/bin/bash", "-i"])
+            self.assertEqual(env["NEXTHIRA_TERMINAL_PID_FILE"], pid_file)
+        finally:
+            if pid_file:
+                Path(pid_file).unlink(missing_ok=True)
+
+    def test_non_systemd_terminal_keeps_native_shell_launch(self):
+        env = {}
+        with patch.object(server.os_compat, "detect_environment", return_value={"init_system": "openrc"}):
+            with patch.object(server.shutil, "which", return_value=None):
+                command, pid_file = server._terminal_launch_command("/bin/bash", env)
+        self.assertEqual(command, ["/bin/bash", "-i"])
+        self.assertIsNone(pid_file)
+        self.assertNotIn("NEXTHIRA_TERMINAL_PID_FILE", env)
 
 class AppUpdateFeatureTests(unittest.TestCase):
     def test_installed_build_metadata(self):
