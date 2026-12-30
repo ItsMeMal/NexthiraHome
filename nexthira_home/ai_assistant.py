@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import zipfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -857,8 +858,20 @@ def _explicit_agent_write_request(messages: list[dict[str, Any]], tool_name: str
     latest_user = ""
     for item in reversed(messages):
         if isinstance(item, dict) and item.get("role") == "user":
-            content = item.get("content")
-            latest_user = content if isinstance(content, str) else str(content or "")
+            content = item.get("agent_user_text")
+            if not isinstance(content, str):
+                raw_content = item.get("content")
+                if isinstance(raw_content, str):
+                    content = raw_content
+                elif isinstance(raw_content, list):
+                    content = next(
+                        (str(part.get("text") or "") for part in raw_content
+                         if isinstance(part, dict) and part.get("type") == "text"),
+                        "",
+                    )
+                else:
+                    content = ""
+            latest_user = content
             break
     text = " ".join(latest_user.lower().split())
     if not text:
