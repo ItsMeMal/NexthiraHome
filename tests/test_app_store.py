@@ -55,5 +55,63 @@ class AppStoreCatalogTests(unittest.TestCase):
                     app_store.resolve_media_path(str(root / "missing"))
 
 
+
+    def test_catalog_includes_more_curated_apps_and_media_paths(self):
+        self.assertGreaterEqual(len(app_store.APP_CATALOG), 15)
+        for app_id in ("navidrome", "audiobookshelf", "freshrss", "komga", "it-tools", "stirling-pdf", "nginx-proxy-manager"):
+            with self.subTest(app_id=app_id):
+                self.assertIn(app_id, app_store.APP_CATALOG)
+        with tempfile.TemporaryDirectory() as temporary:
+            args = app_store.install_command("navidrome", 14533, Path(temporary), Path(temporary) / "music")
+        self.assertIn(f"{Path(temporary) / 'music'}:/music:ro", args)
+
+    def test_custom_app_is_persisted_and_uses_the_managed_install_flow(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            registry = Path(temporary) / "custom-apps.json"
+            with patch.object(app_store, "CUSTOM_APPS_FILE", registry):
+                created = app_store.create_custom_app({
+                    "name": "Demo Reader",
+                    "description": "A custom reader service",
+                    "image": "ghcr.io/example/demo-reader:latest",
+                    "category": "Reading",
+                    "icon": "📖",
+                    "host_port": 18880,
+                    "container_port": 8080,
+                    "additional_ports": "18881:9000/udp",
+                    "volumes": "config:/config\nlibrary:/library",
+                    "environment": "PUID=1000\nAPI_ENDPOINT=https://example.test?a=b",
+                })
+                app_id = created["id"]
+                self.assertEqual(app_id, "custom-demo-reader")
+                saved = app_store.load_custom_apps()[app_id]
+                self.assertTrue(saved["is_custom"])
+                self.assertEqual(saved["environment"][1], "API_ENDPOINT=https://example.test?a=b")
+                self.assertTrue(registry.exists())
+                self.assertEqual(registry.stat().st_mode & 0o777, 0o600)
+                self.assertTrue(app_store.app_compatibility(app_id, "armv7l")["compatible"])
+                self.assertEqual(app_store.validate_app_id(app_id), app_id)
+                install = app_store.install_command(app_id, 18882, Path(temporary) / "apps" / app_id)
+                self.assertIn("ghcr.io/example/demo-reader:latest", install)
+                self.assertIn("18882:8080/tcp", install)
+                self.assertIn("18881:9000/udp", install)
+                self.assertIn(f"{Path(temporary) / 'apps' / app_id / 'config'}:/config", install)
+                self.assertIn("API_ENDPOINT=https://example.test?a=b", install)
+                with patch("nexthira_home.app_store.shutil.which", return_value=None):
+                    removed = app_store.remove_custom_app(app_id)
+                self.assertTrue(removed["removed"])
+                self.assertNotIn(app_id, app_store.load_custom_apps())
+
+    def test_custom_app_rejects_unsafe_image_and_invalid_mounts(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(app_store, "CUSTOM_APPS_FILE", Path(temporary) / "custom-apps.json"):
+            base = {"name": "Unsafe App", "host_port": 18890, "container_port": 80}
+            for image in ("; touch /tmp/nope", "-option", "bad image"):
+                with self.subTest(image=image), self.assertRaises(HTTPException):
+                    app_store.create_custom_app({**base, "image": image})
+            with self.assertRaises(HTTPException):
+                app_store.create_custom_app({**base, "image": "example/app:latest", "volumes": "../escape:/data"})
+            with self.assertRaises(HTTPException):
+                app_store.create_custom_app({**base, "image": "example/app:latest", "environment": "not-a-valid-env"})
+            self.assertEqual(app_store.load_custom_apps(), {})
+
 if __name__ == "__main__":
     unittest.main()
