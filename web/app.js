@@ -1,6 +1,6 @@
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => Array.from(root.querySelectorAll(s));
-const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL", proxmoxMonitoring: null, proxmoxSnapshotTarget: null, fileEditor: null, aiMessages: [], aiConfig: null, aiBusy: false, aiProviders: [], aiGatewayKeys: [], aiDeployments: [], aiShellCommands: [], aiGatewayNewKey: "", messaging: null, messagingPollTimer: null, monitoringBot: null, monitoringBotPollTimer: null, monitoringBotSettingsDirty: false, aiAgentWorkspace: null };
+const state = { filePath: "/", page: "overview", services: [], processes: [], storage: [], terminal: null, term: null, fitAddon: null, terminalObserver: null, cpu: [], memory: [], updateTimer: null, databaseSnapshot: null, databaseInstallTimer: null, appStoreData: null, appInstallTarget: null, appStorePollTimer: null, chartMode: "all", appCategory: "Semua", overviewAppsLoaded: false, lastOverview: null, logLines: [], logLevel: "ALL", proxmoxMonitoring: null, proxmoxSnapshotTarget: null, fileEditor: null, aiMessages: [], aiPendingAttachments: [], aiConfig: null, aiBusy: false, aiProviders: [], aiGatewayKeys: [], aiDeployments: [], aiShellCommands: [], aiGatewayNewKey: "", messaging: null, messagingPollTimer: null, monitoringBot: null, monitoringBotPollTimer: null, monitoringBotSettingsDirty: false, aiAgentWorkspace: null };
 
 function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
 
@@ -635,12 +635,75 @@ function renderAIGateway() {
   const keyList = $("#ai-gateway-key-list");
   if (keyList) keyList.innerHTML = state.aiGatewayKeys.map(key => '<div class="rounded-xl border p-3 flex items-center justify-between gap-2" style="border-color:var(--line-soft);"><div class="min-w-0"><strong class="block text-[12px]">'+esc(key.name)+'</strong><span class="text-[10px]" style="color:var(--text-3);">••••'+esc(key.last_four)+' · '+esc(key.created_at||"")+'</span></div><button type="button" class="btn btn-sm" data-ai-gateway-key-delete="'+esc(key.id)+'">Cabut key</button></div>').join("") || '<p class="text-[12px]" style="color:var(--text-3);">Belum ada API key.</p>';
 }
+
+function formatAIAttachmentSize(size) {
+  const value = Number(size || 0);
+  return value >= 1048576 ? (value / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(value / 1024)) + " KB";
+}
+function renderPendingAIAttachments() {
+  const target = $("#ai-chat-pending-files");
+  if (!target) return;
+  target.innerHTML = state.aiPendingAttachments.map(item =>
+    '<span class="inline-flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[10px]" style="border-color:var(--line-soft);background:var(--surface-2);">' +
+      '<span>📎 '+esc(item.name)+' · '+formatAIAttachmentSize(item.size)+'</span>' +
+      '<button type="button" class="font-bold" data-ai-pending-attachment-remove="'+esc(item.id)+'" aria-label="Remove '+esc(item.name)+'">×</button></span>'
+  ).join("");
+  target.classList.toggle("hidden", state.aiPendingAttachments.length === 0);
+}
+function readAIFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Gagal membaca file " + file.name + "."));
+    reader.readAsDataURL(file);
+  });
+}
+async function uploadAIAttachment(file) {
+  if (state.aiPendingAttachments.length >= 5) throw new Error("Maksimal 5 file per pesan.");
+  if (file.size <= 0 || file.size > 8 * 1024 * 1024) throw new Error("Ukuran setiap file maksimal 8 MB: " + file.name);
+  const dataUrl = await readAIFileAsDataUrl(file);
+  const comma = dataUrl.indexOf(",");
+  if (comma < 0) throw new Error("Format file tidak dapat dibaca: " + file.name);
+  const result = await api("/api/ai/files", {
+    method: "POST",
+    body: {name: file.name, data: dataUrl.slice(comma + 1)}
+  });
+  state.aiPendingAttachments.push(result.attachment);
+  renderPendingAIAttachments();
+}
+async function handleAIAttachmentSelection(event) {
+  const files = Array.from(event.target.files || []);
+  event.target.value = "";
+  if (!files.length) return;
+  const button = $("#ai-chat-attach");
+  if (button) { button.disabled = true; button.textContent = "Mengunggah…"; }
+  try {
+    for (const file of files) await uploadAIAttachment(file);
+    toast(files.length + " file siap dilampirkan.");
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    if (button) { button.disabled = false; button.textContent = "＋ Lampirkan"; }
+  }
+}
+async function removePendingAIAttachment(attachmentId) {
+  const item = state.aiPendingAttachments.find(file => file.id === attachmentId);
+  if (!item) return;
+  state.aiPendingAttachments = state.aiPendingAttachments.filter(file => file.id !== attachmentId);
+  renderPendingAIAttachments();
+  try { await api("/api/ai/files/" + encodeURIComponent(attachmentId), {method:"DELETE", body:{}}); }
+  catch (_) {}
+}
+
 function renderAIChat() {
   const target = $("#ai-chat-messages");
   if (!target) return;
   const rows = state.aiMessages.map(message => {
     const user = message.role === "user";
-    return '<div class="ai-message '+(user?"user":"assistant")+'"><span class="ai-message-label">'+(user?"Kamu":"Nexthira AI")+'</span><div class="ai-message-body">'+esc(message.content)+'</div></div>';
+    const files = (message.attachments || []).map(file =>
+      '<span class="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[10px] border" style="border-color:var(--line-soft);background:var(--surface-2);">📎 '+esc(file.name)+' · '+(Number(file.size||0)/1048576).toFixed(2)+' MB</span>'
+    ).join("");
+    return '<div class="ai-message '+(user?"user":"assistant")+'"><span class="ai-message-label">'+(user?"Kamu":"Nexthira AI")+'</span><div class="ai-message-body">'+esc(message.content)+'</div>'+(files?'<div class="flex flex-wrap gap-1.5 mt-2">'+files+'</div>':'')+'</div>';
   });
   const proposals = state.aiDeployments.map(item => '<div class="rounded-xl border p-3 space-y-2" style="border-color:var(--line-soft);background:var(--surface-2);"><div class="flex items-center justify-between gap-2"><strong class="text-[12px]">Proposal deploy: '+esc(item.name)+'</strong><span class="pill pill-warn">Menunggu persetujuan</span></div><p class="text-[11px]" style="color:var(--text-2);">'+esc(item.description)+'</p><div class="text-[11px] font-mono" style="color:var(--text-3);">App: '+esc(item.app_id)+' · Port: '+esc(item.port)+' · Data: '+esc(item.storage)+'</div><button type="button" class="btn btn-primary btn-sm" data-ai-deploy-approve="'+esc(item.id)+'">Setujui & deploy</button><p class="text-[10px]" style="color:var(--text-3);">Proposal kedaluwarsa otomatis setelah 15 menit.</p></div>').join("");
   const shellProposals = state.aiShellCommands.map(item => '<div class="rounded-xl border p-4 space-y-3" style="border-color:var(--warn);background:var(--surface-2);"><div class="flex flex-wrap items-center justify-between gap-2"><strong class="text-[12px]">Permintaan eksekusi shell</strong><span class="pill pill-warn">Menunggu persetujuan</span></div><div><p class="text-[10px] font-semibold mb-1" style="color:var(--text-3);">COMMAND</p><pre class="font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words rounded-xl p-3 overflow-auto max-h-64" style="background:var(--bg);color:var(--text);">'+esc(item.command)+'</pre></div><div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10px]" style="color:var(--text-2);"><div><strong>Working directory</strong><p class="font-mono break-all">'+esc(item.cwd)+'</p></div><div><strong>Timeout</strong><p>'+esc(item.timeout_seconds)+' seconds</p></div></div><p class="text-[10px] leading-relaxed" style="color:var(--warn);">Command akan berjalan dengan permission OS milik service NexthiraHome. Pada instalasi systemd, service berjalan sebagai root. Periksa command sebelum menyetujui.</p><div class="flex flex-wrap justify-end gap-2"><button type="button" class="btn btn-sm" data-ai-shell-reject="'+esc(item.id)+'">Tolak</button><button type="button" class="btn btn-primary btn-sm" data-ai-shell-approve="'+esc(item.id)+'">Setujui & jalankan command</button></div><p class="text-[10px]" style="color:var(--text-3);">Persetujuan berlaku untuk command ini saja. Proposal kedaluwarsa dalam 15 menit.</p></div>').join("");
@@ -810,10 +873,17 @@ async function saveAIConfig(event) {
 async function sendAIMessage(event) {
   if (event) event.preventDefault();
   const input = $("#ai-chat-input"), textValue = input.value.trim();
-  if (!textValue || state.aiBusy) return;
+  const attachments = state.aiPendingAttachments.slice();
+  if ((!textValue && !attachments.length) || state.aiBusy) return;
   if (!state.aiConfig?.configured) { toast("Atur provider AI dan model terlebih dahulu.",true); $("#ai-base-url").focus(); return; }
   state.aiMessages = state.aiMessages.slice(-23);
-  state.aiMessages.push({role:"user",content:textValue});
+  state.aiMessages.push({
+    role:"user",
+    content:textValue || "Tolong analisis lampiran yang saya kirim.",
+    attachments
+  });
+  state.aiPendingAttachments = [];
+  renderPendingAIAttachments();
   input.value = ""; state.aiBusy = true; $("#ai-chat-send").disabled = true;
   $("#ai-status").textContent = "Menunggu respons AI…"; renderAIChat();
   try {
@@ -830,7 +900,18 @@ async function sendAIMessage(event) {
     state.aiBusy = false; $("#ai-chat-send").disabled = false; renderAIChat(); input.focus();
   }
 }
-function resetAIChat() { if (state.aiBusy) return; state.aiMessages = []; renderAIChat(); }
+async function resetAIChat() {
+  if (state.aiBusy) return;
+  const ids = [
+    ...state.aiPendingAttachments.map(item => item.id),
+    ...state.aiMessages.flatMap(item => (item.attachments || []).map(file => file.id))
+  ];
+  state.aiMessages = [];
+  state.aiPendingAttachments = [];
+  renderPendingAIAttachments();
+  renderAIChat();
+  await Promise.all(ids.map(id => api("/api/ai/files/" + encodeURIComponent(id), {method:"DELETE", body:{}}).catch(() => null)));
+}
 
 async function loadFiles(path){
  const list=$("#file-list");list.innerHTML='<div class="p-8 text-center text-[13px]" style="color:var(--text-3);">Memuat folder…</div>';
@@ -2610,6 +2691,12 @@ $("#ai-config-form").addEventListener("submit",saveAIConfig);
 $("#ai-chat-form").addEventListener("submit",sendAIMessage);
 $("#ai-chat-input").addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();sendAIMessage();}});
 $("#ai-chat-reset").addEventListener("click",resetAIChat);
+$("#ai-chat-attach").addEventListener("click",() => $("#ai-chat-files").click());
+$("#ai-chat-files").addEventListener("change",handleAIAttachmentSelection);
+$("#ai-chat-pending-files").addEventListener("click", event => {
+  const button=event.target.closest("[data-ai-pending-attachment-remove]");
+  if(button) removePendingAIAttachment(button.dataset.aiPendingAttachmentRemove);
+});
 
 $("#ai-provider-add-form").addEventListener("submit",async event=>{
   event.preventDefault();

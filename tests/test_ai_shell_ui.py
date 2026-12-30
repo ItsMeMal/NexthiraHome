@@ -32,10 +32,10 @@ class AIAgentShellExecutionUITests(unittest.TestCase):
     def test_frontend_and_pwa_asset_versions_are_bumped(self):
         html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
         worker = (ROOT / "web" / "service-worker.js").read_text(encoding="utf-8")
-        self.assertIn("app.js?v=20261230-ai-shell-1", html)
-        self.assertIn("i18n.js?v=20261230-ai-shell-1", html)
-        self.assertIn("nexthira-shell-v12", worker)
-        self.assertIn("app.js?v=20261230-ai-shell-1", worker)
+        self.assertIn("app.js?v=20261230-ai-files-1", html)
+        self.assertIn("i18n.js?v=20261230-ai-files-1", html)
+        self.assertIn("nexthira-shell-v13", worker)
+        self.assertIn("app.js?v=20261230-ai-files-1", worker)
 
 
 if __name__ == "__main__":

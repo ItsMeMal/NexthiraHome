@@ -232,8 +232,20 @@ def build_context(messages: list[dict[str, Any]]) -> str:
     latest_prompt = ""
     for message in reversed(messages):
         if isinstance(message, dict) and message.get("role") == "user":
-            content = message.get("content")
-            latest_prompt = content if isinstance(content, str) else str(content or "")
+            content = message.get("agent_user_text")
+            if not isinstance(content, str):
+                raw_content = message.get("content")
+                if isinstance(raw_content, str):
+                    content = raw_content
+                elif isinstance(raw_content, list):
+                    content = next(
+                        (str(part.get("text") or "") for part in raw_content
+                         if isinstance(part, dict) and part.get("type") == "text"),
+                        "",
+                    )
+                else:
+                    content = ""
+            latest_prompt = content
             break
     memories = search_memories(latest_prompt, 8)
     skills = list_skills(enabled_only=True)[:8]

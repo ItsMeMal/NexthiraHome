@@ -1,11 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
-import makeWASocket, { Browsers, useMultiFileAuthState } from "@whiskeysockets/baileys";
+import makeWASocket, { Browsers, downloadMediaMessage, useMultiFileAuthState } from "@whiskeysockets/baileys";
 import QRCode from "qrcode";
 import pino from "pino";
 
 process.umask(0o077);
+
+const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
+const logger = pino({ level: "silent" });
 
 const authDir = path.resolve(process.argv[2] || "./auth");
 fs.mkdirSync(authDir, { recursive: true, mode: 0o700 });
@@ -27,7 +30,7 @@ async function connect() {
     const { state, saveCreds } = await useMultiFileAuthState(authDir);
     socket = makeWASocket({
       auth: state,
-      logger: pino({ level: "silent" }),
+      logger,
       browser: Browsers.ubuntu("Chrome"),
       printQRInTerminal: false,
       markOnlineOnConnect: false,
@@ -78,19 +81,64 @@ async function connect() {
         if (!message || message.key?.fromMe) continue;
         const jid = String(message.key?.remoteJid || "");
         if (!jid || jid === "status@broadcast" || jid.endsWith("@g.us") || jid.endsWith("@broadcast")) continue;
-        const body = message.message || {};
+        const original = message.message || {};
+        const body = original.ephemeralMessage?.message
+          || original.viewOnceMessage?.message
+          || original.viewOnceMessageV2?.message
+          || original;
         const text = body.conversation
           || body.extendedTextMessage?.text
           || body.imageMessage?.caption
-          || body.videoMessage?.caption
           || body.documentMessage?.caption
           || "";
-        if (!text || typeof text !== "string") continue;
+        const image = body.imageMessage;
+        const document = body.documentMessage;
+        const media = image || document;
+        let attachment = null;
+        let attachment_error = "";
+        if (media) {
+          const mime = String(media.mimetype || (image ? "image/jpeg" : "")).split(";")[0].toLowerCase();
+          const extension = mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
+          const name = image
+            ? "whatsapp-image." + extension
+            : String(document.fileName || "whatsapp-document.txt").replace(/[\\/]/g, "_").slice(0, 180);
+          const advertisedSize = Number(media.fileLength || 0);
+          if (advertisedSize > MAX_MEDIA_BYTES) {
+            attachment_error = "Attachments are limited to 8 MB each.";
+          } else {
+            try {
+              const stream = await downloadMediaMessage(
+                message,
+                "stream",
+                {},
+                { logger, reuploadRequest: socket.updateMediaMessage }
+              );
+              const chunks = [];
+              let totalBytes = 0;
+              for await (const chunk of stream) {
+                const bufferChunk = Buffer.from(chunk);
+                totalBytes += bufferChunk.length;
+                if (totalBytes > MAX_MEDIA_BYTES) {
+                  stream.destroy();
+                  throw new Error("The WhatsApp attachment exceeds 8 MB.");
+                }
+                chunks.push(bufferChunk);
+              }
+              if (!totalBytes) throw new Error("The WhatsApp attachment is empty.");
+              attachment = { name, data: Buffer.concat(chunks, totalBytes).toString("base64") };
+            } catch (_) {
+              attachment_error = "Could not download the WhatsApp attachment.";
+            }
+          }
+        }
+        if ((!text || typeof text !== "string" || !text.trim()) && !attachment && !attachment_error) continue;
         emit({
           event: "message",
           chat_id: jid,
           name: String(message.pushName || jid.split("@")[0]).slice(0, 100),
-          text: text.slice(0, 12000)
+          text: typeof text === "string" ? text.slice(0, 12000) : "",
+          attachment,
+          attachment_error
         });
       }
     });
