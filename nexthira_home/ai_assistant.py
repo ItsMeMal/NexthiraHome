@@ -1468,7 +1468,19 @@ def build_ai_router(
     async def ai_file_upload(request: Request):
         require_auth(request)
         require_post_origin(request)
-        body = json_body(await request.json())
+        max_body_bytes = ((MAX_AGENT_FILE_BYTES + 2) // 3) * 4 + 4096
+        chunks = []
+        received = 0
+        async for chunk in request.stream():
+            received += len(chunk)
+            if received > max_body_bytes:
+                raise HTTPException(413, "Upload request exceeds the 8 MB file limit.")
+            chunks.append(chunk)
+        try:
+            payload = json.loads(b"".join(chunks).decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise HTTPException(400, "Upload request must contain valid JSON.") from exc
+        body = json_body(payload)
         attachment = await asyncio.to_thread(
             prepare_agent_attachment,
             str(body.get("name") or ""),
