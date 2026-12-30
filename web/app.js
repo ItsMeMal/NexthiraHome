@@ -1694,7 +1694,8 @@ async function submitCustomApp(event){
       container_port:Number($("#app-custom-container-port").value),
       additional_ports:$("#app-custom-ports").value,
       volumes:$("#app-custom-volumes").value,
-      environment:$("#app-custom-environment").value
+      environment:$("#app-custom-environment").value,
+      command:$("#app-custom-command").value
     }});
     $("#app-custom-modal").classList.add("hidden");
     $("#app-custom-form").reset();
