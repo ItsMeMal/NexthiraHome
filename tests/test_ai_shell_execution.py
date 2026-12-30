@@ -53,23 +53,34 @@ class AIAgentShellExecutionTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         prepare.assert_not_called()
 
-    def test_shell_request_requires_explicit_run_intent_in_current_user_message(self):
-        self.assertTrue(ai_assistant._explicit_agent_write_request(
-            [{"role": "user", "content": "Deploy this repository into /opt/apps/demo."}],
-            "prepare_shell_execution",
-        ))
-        self.assertTrue(ai_assistant._explicit_agent_write_request(
-            [{"role": "user", "content": "Tolong jalankan npm install di /opt/apps/demo."}],
-            "prepare_shell_execution",
-        ))
-        self.assertFalse(ai_assistant._explicit_agent_write_request(
-            [{"role": "user", "content": "How do I deploy a repository?"}],
-            "prepare_shell_execution",
-        ))
-        self.assertFalse(ai_assistant._explicit_agent_write_request(
-            [{"role": "user", "content": "Jangan jalankan command apa pun."}],
-            "prepare_shell_execution",
-        ))
+    def test_shell_request_requires_an_action_but_not_a_magic_target_phrase(self):
+        for message in (
+            "Deploy this repository into /opt/apps/demo.",
+            "Tolong jalankan npm install di /opt/apps/demo.",
+            "Deploy.",
+            "Run this script on the host.",
+            "Could you deploy this project?",
+            "Please execute the attached ZIP deployment.",
+        ):
+            with self.subTest(message=message):
+                self.assertTrue(ai_assistant._explicit_agent_write_request(
+                    [{"role": "user", "content": message}],
+                    "prepare_shell_execution",
+                ))
+
+    def test_shell_request_questions_and_negative_requests_do_not_authorize_execution(self):
+        for message in (
+            "How do I deploy a repository?",
+            "Should I deploy this project?",
+            "Apakah perlu deploy aplikasi ini?",
+            "Jangan jalankan command apa pun.",
+            "I am thinking about deploying this later.",
+        ):
+            with self.subTest(message=message):
+                self.assertFalse(ai_assistant._explicit_agent_write_request(
+                    [{"role": "user", "content": message}],
+                    "prepare_shell_execution",
+                ))
 
     def test_prepare_shell_execution_validates_command_directory_and_timeout(self):
         with tempfile.TemporaryDirectory() as temporary:
