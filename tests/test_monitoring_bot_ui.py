@@ -41,10 +41,10 @@ class MonitoringBotConfigurationUITests(unittest.TestCase):
         html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
         css = (ROOT / "web" / "monitoring-bot.css").read_text(encoding="utf-8")
         worker = (ROOT / "web" / "service-worker.js").read_text(encoding="utf-8")
-        self.assertIn("monitoring-bot.css?v=20261230-ai-shell-1", html)
+        self.assertIn("monitoring-bot.css?v=20261230-ai-files-1", html)
         self.assertIn("@media (max-width: 680px)", css)
-        self.assertIn("nexthira-shell-v12", worker)
-        self.assertIn("monitoring-bot.css?v=20261230-ai-shell-1", worker)
+        self.assertIn("nexthira-shell-v13", worker)
+        self.assertIn("monitoring-bot.css?v=20261230-ai-files-1", worker)
 
 
 if __name__ == "__main__":
