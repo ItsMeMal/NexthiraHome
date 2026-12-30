@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import re
@@ -30,6 +31,9 @@ MAX_PENDING_PAIRINGS = 50
 MAX_ALLOWED_CHATS = 100
 PAIRING_TTL = 60 * 60
 SESSION_LIMIT = 50
+MAX_MESSAGING_ATTACHMENT_BYTES = 8 * 1024 * 1024
+MAX_MESSAGING_EVENT_LINE_BYTES = 12 * 1024 * 1024
+GATEWAY_ATTACHMENT_TTL = 30 * 60
 
 _TELEGRAM_RUNTIME: dict[str, Any] = {
     "connected": False,
@@ -257,6 +261,80 @@ def _telegram_api(token: str, method: str, payload: dict[str, Any] | None = None
     return result.get("result")
 
 
+def _safe_attachment_name(value: Any, fallback: str) -> str:
+    name = str(value or fallback).replace("\\", "/").rsplit("/", 1)[-1]
+    name = re.sub(r"[^A-Za-z0-9._ -]", "_", name).strip(" .")
+    if not name or name.startswith("."):
+        name = fallback
+    return name[:180]
+
+
+def _prepare_gateway_attachment(name: str, raw: bytes) -> dict[str, Any]:
+    if not isinstance(raw, bytes) or not raw:
+        raise RuntimeError("The attachment is empty.")
+    if len(raw) > MAX_MESSAGING_ATTACHMENT_BYTES:
+        raise RuntimeError("Attachments are limited to 8 MB each.")
+    from .ai_assistant import prepare_agent_attachment
+
+    try:
+        return prepare_agent_attachment(
+            _safe_attachment_name(name, "attachment.txt"),
+            base64.b64encode(raw).decode("ascii"),
+        )
+    except HTTPException as exc:
+        raise RuntimeError(str(exc.detail)[:240]) from exc
+
+
+def _telegram_media_info(message: dict[str, Any]) -> dict[str, Any] | None:
+    document = message.get("document")
+    if isinstance(document, dict) and document.get("file_id"):
+        return {
+            "file_id": str(document["file_id"]),
+            "name": _safe_attachment_name(document.get("file_name"), "attachment.txt"),
+            "size": int(document.get("file_size") or 0),
+        }
+    photos = message.get("photo")
+    if isinstance(photos, list) and photos:
+        candidates = [item for item in photos if isinstance(item, dict) and item.get("file_id")]
+        if candidates:
+            photo = max(candidates, key=lambda item: int(item.get("file_size") or 0))
+            return {
+                "file_id": str(photo["file_id"]),
+                "name": "telegram-photo.jpg",
+                "size": int(photo.get("file_size") or 0),
+            }
+    return None
+
+
+def _download_telegram_file(token: str, file_id: str) -> bytes:
+    info = _telegram_api(token, "getFile", {"file_id": file_id}, 20)
+    file_path = str(info.get("file_path") or "") if isinstance(info, dict) else ""
+    if (
+        not file_path or file_path.startswith("/")
+        or any(part in {".", ".."} for part in file_path.split("/"))
+        or len(file_path) > 400
+    ):
+        raise RuntimeError("Telegram did not return a valid attachment path.")
+    file_size = int(info.get("file_size") or 0)
+    if file_size > MAX_MESSAGING_ATTACHMENT_BYTES:
+        raise RuntimeError("Attachments are limited to 8 MB each.")
+    url = (
+        "https://api.telegram.org/file/bot"
+        + urllib.parse.quote(token, safe=":")
+        + "/"
+        + urllib.parse.quote(file_path, safe="/")
+    )
+    request = urllib.request.Request(url, headers={"Accept": "application/octet-stream"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            raw = response.read(MAX_MESSAGING_ATTACHMENT_BYTES + 1)
+    except Exception as exc:
+        raise RuntimeError("Could not download the Telegram attachment.") from exc
+    if not raw or len(raw) > MAX_MESSAGING_ATTACHMENT_BYTES:
+        raise RuntimeError("The Telegram attachment is empty or exceeds 8 MB.")
+    return raw
+
+
 def _split_message(message: str, limit: int = 3800) -> list[str]:
     text = str(message or "").strip()
     if not text:
@@ -303,23 +381,57 @@ async def _send_channel(platform: str, chat_id: str, message: str) -> None:
         raise RuntimeError("Unsupported messaging platform.")
 
 
-async def _agent_reply(platform: str, chat_id: str, prompt: str) -> str:
-    from .ai_assistant import complete_agent_chat
+async def _agent_reply(
+    platform: str,
+    chat_id: str,
+    prompt: str,
+    attachments: list[dict[str, Any]] | None = None,
+) -> str:
+    from .ai_assistant import complete_agent_chat, validate_messages
 
     key = platform + ":" + str(chat_id)
     async with _CHAT_SEMAPHORE:
         data = _read_config()
         sessions = data.get("sessions") if isinstance(data.get("sessions"), dict) else {}
         history = sessions.get(key) if isinstance(sessions.get(key), list) else []
-        clean_history = [
-            {"role": item.get("role"), "content": str(item.get("content") or "")[:MAX_HISTORY_CHARS]}
-            for item in history[-MAX_HISTORY_MESSAGES:]
-            if isinstance(item, dict) and item.get("role") in {"user", "assistant"} and item.get("content")
-        ]
-        clean_history.append({"role": "user", "content": str(prompt)[:MAX_HISTORY_CHARS]})
+        now = time.time()
+        clean_history: list[dict[str, Any]] = []
+        for item in history[-MAX_HISTORY_MESSAGES:]:
+            if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"} or not item.get("content"):
+                continue
+            row: dict[str, Any] = {
+                "role": item["role"],
+                "content": str(item.get("content") or "")[:MAX_HISTORY_CHARS],
+            }
+            old_attachments = item.get("attachments")
+            try:
+                expires_at = float(item.get("attachments_expires_at") or 0)
+            except (TypeError, ValueError):
+                expires_at = 0
+            if (
+                item["role"] == "user"
+                and isinstance(old_attachments, list)
+                and old_attachments
+                and expires_at > now
+            ):
+                row["attachments"] = old_attachments[:5]
+                row["attachments_expires_at"] = expires_at
+            clean_history.append(row)
+
+        user_message: dict[str, Any] = {
+            "role": "user",
+            "content": str(prompt or "Please analyze the attached file(s).")[:MAX_HISTORY_CHARS],
+        }
+        if attachments:
+            if len(attachments) > 5:
+                raise HTTPException(400, "Attach no more than 5 files to one message.")
+            user_message["attachments"] = attachments
+            user_message["attachments_expires_at"] = now + GATEWAY_ATTACHMENT_TTL
+        clean_history.append(user_message)
         clean_history = clean_history[-MAX_HISTORY_MESSAGES:]
         try:
-            result = await asyncio.to_thread(complete_agent_chat, clean_history)
+            validated = validate_messages(clean_history)
+            result = await asyncio.to_thread(complete_agent_chat, validated)
             answer = str(result.get("message") or "").strip()
             pending = result.get("pending_deployments") or []
             if pending:
@@ -333,10 +445,18 @@ async def _agent_reply(platform: str, chat_id: str, prompt: str) -> str:
             answer = "NexthiraHome AI error: " + str(exc.detail)[:500]
         except Exception as exc:
             answer = "NexthiraHome AI is temporarily unavailable: " + str(exc)[:300]
-        clean_history.append({"role": "assistant", "content": answer})
+
+        stored_history = []
+        for item in clean_history:
+            row = {"role": item["role"], "content": str(item.get("content") or "")[:MAX_HISTORY_CHARS]}
+            if item.get("attachments"):
+                row["attachments"] = item["attachments"]
+                row["attachments_expires_at"] = item.get("attachments_expires_at", 0)
+            stored_history.append(row)
+        stored_history.append({"role": "assistant", "content": answer})
         data = _read_config()
         sessions = data.get("sessions") if isinstance(data.get("sessions"), dict) else {}
-        sessions[key] = clean_history[-MAX_HISTORY_MESSAGES:]
+        sessions[key] = stored_history[-MAX_HISTORY_MESSAGES:]
         while len(sessions) > SESSION_LIMIT:
             sessions.pop(next(iter(sessions)))
         data["sessions"] = sessions
@@ -344,10 +464,20 @@ async def _agent_reply(platform: str, chat_id: str, prompt: str) -> str:
         return answer
 
 
-async def _handle_incoming(platform: str, chat_id: str, user_id: str, name: str, text: str) -> None:
+async def _handle_incoming(
+    platform: str,
+    chat_id: str,
+    user_id: str,
+    name: str,
+    text: str,
+    attachments: list[dict[str, Any]] | None = None,
+    attachment_error: str = "",
+) -> None:
     message = str(text or "").strip()
-    if not message:
+    if not message and not attachments and not attachment_error:
         return
+    if not message:
+        message = "Please analyze the attached file(s)."
     if not _is_allowed(platform, chat_id, user_id):
         pairing, created = _record_pairing(platform, chat_id, user_id, name)
         if created or message.startswith("/start"):
@@ -383,7 +513,10 @@ async def _handle_incoming(platform: str, chat_id: str, user_id: str, name: str,
     if command.startswith("/"):
         await _send_channel(platform, chat_id, "Unknown AI Agent command. Send a message to start a task, or use /reset.")
         return
-    answer = await _agent_reply(platform, chat_id, message)
+    if attachment_error:
+        await _send_channel(platform, chat_id, "I could not process that attachment: " + str(attachment_error)[:240])
+        return
+    answer = await _agent_reply(platform, chat_id, message, attachments)
     await _send_channel(platform, chat_id, answer)
 
 
@@ -400,10 +533,32 @@ async def _handle_telegram_update(update: dict[str, Any]) -> None:
     if chat.get("type") != "private":
         return
     text = message.get("text") or message.get("caption") or ""
-    if not isinstance(text, str) or not text.strip():
+    if not isinstance(text, str):
+        text = ""
+    media = _telegram_media_info(message)
+    if not text.strip() and not media:
         return
     name = " ".join(part for part in [sender.get("first_name"), sender.get("last_name")] if isinstance(part, str)).strip()
-    await _handle_incoming("telegram", chat_id, user_id, name or str(sender.get("username") or chat_id), text)
+    display_name = name or str(sender.get("username") or chat_id)
+    if not _is_allowed("telegram", chat_id, user_id):
+        await _handle_incoming("telegram", chat_id, user_id, display_name, text or "Please analyze the attached file.")
+        return
+    attachments: list[dict[str, Any]] = []
+    attachment_error = ""
+    if media:
+        try:
+            if media["size"] > MAX_MESSAGING_ATTACHMENT_BYTES:
+                raise RuntimeError("Attachments are limited to 8 MB each.")
+            raw = await asyncio.to_thread(_download_telegram_file, str(_read_config().get("telegram_token") or ""), media["file_id"])
+            attachment = await asyncio.to_thread(_prepare_gateway_attachment, media["name"], raw)
+            attachments.append(attachment)
+        except Exception as exc:
+            attachment_error = str(exc)[:240]
+    await _handle_incoming(
+        "telegram", chat_id, user_id, display_name,
+        text or "Please analyze the attached file.",
+        attachments, attachment_error,
+    )
 
 
 async def _telegram_poll_loop() -> None:
@@ -488,7 +643,7 @@ async def _read_whatsapp_events(process: asyncio.subprocess.Process) -> None:
         line = await process.stdout.readline()
         if not line:
             return
-        if len(line) > 128_000:
+        if len(line) > MAX_MESSAGING_EVENT_LINE_BYTES:
             continue
         try:
             event = json.loads(line.decode("utf-8", "replace"))
@@ -513,8 +668,31 @@ async def _read_whatsapp_events(process: asyncio.subprocess.Process) -> None:
         elif kind == "message":
             chat_id = str(event.get("chat_id") or "")
             text = str(event.get("text") or "")
-            if chat_id and text:
-                await _handle_incoming("whatsapp", chat_id, chat_id, str(event.get("name") or chat_id), text)
+            raw_attachment = event.get("attachment")
+            attachment_error = str(event.get("attachment_error") or "")[:240]
+            if not chat_id or (not text and not isinstance(raw_attachment, dict) and not attachment_error):
+                continue
+            name = str(event.get("name") or chat_id)
+            if not _is_allowed("whatsapp", chat_id, chat_id):
+                await _handle_incoming("whatsapp", chat_id, chat_id, name, text or "Please analyze the attached file.")
+                continue
+            attachments: list[dict[str, Any]] = []
+            if isinstance(raw_attachment, dict):
+                try:
+                    encoded = str(raw_attachment.get("data") or "")
+                    media_name = _safe_attachment_name(raw_attachment.get("name"), "attachment.txt")
+                    if not encoded or len(encoded) > ((MAX_MESSAGING_ATTACHMENT_BYTES + 2) // 3) * 4 + 16:
+                        raise RuntimeError("The WhatsApp attachment is empty or exceeds 8 MB.")
+                    from .ai_assistant import prepare_agent_attachment
+                    descriptor = await asyncio.to_thread(prepare_agent_attachment, media_name, encoded)
+                    attachments.append(descriptor)
+                except Exception as exc:
+                    attachment_error = str(getattr(exc, "detail", exc))[:240]
+            await _handle_incoming(
+                "whatsapp", chat_id, chat_id, name,
+                text or "Please analyze the attached file.",
+                attachments, attachment_error,
+            )
 
 
 async def _whatsapp_supervisor() -> None:
