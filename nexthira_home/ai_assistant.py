@@ -1020,14 +1020,14 @@ def _explicit_agent_write_request(messages: list[dict[str, Any]], tool_name: str
         # Questions about whether/how to perform an action are not execution requests.
         # Polite imperatives such as "could you deploy this?" remain explicit requests.
         if re.match(
-            r"^(?:how\\b|bagaimana\\b|gimana\\b|cara\\b|apa\\b|why\\b|kenapa\\b|"
-            r"should\\s+i\\b|should\\s+we\\b|do\\s+you\\s+think\\b|"
-            r"apakah\\s+(?:sebaiknya|perlu|harus)\\b)",
+            r"^(?:how\b|bagaimana\b|gimana\b|cara\b|apa\b|why\b|kenapa\b|"
+            r"should\s+i\b|should\s+we\b|do\s+you\s+think\b|"
+            r"apakah\s+(?:sebaiknya|perlu|harus)\b)",
             text,
         ):
             return False
         has_action = re.search(
-            r"\\b(?:run|execute|deploy|install|update|build|restart|start|stop|jalankan|eksekusi|pasang|instal|perbarui|bangun|mulai|hentikan)\\b",
+            r"\b(?:run|execute|deploy|install|update|build|restart|start|stop|jalankan|eksekusi|pasang|instal|perbarui|bangun|mulai|hentikan)\b",
             text,
         )
         return bool(has_action)
