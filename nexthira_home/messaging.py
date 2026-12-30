@@ -738,6 +738,7 @@ async def _whatsapp_supervisor() -> None:
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
+                limit=MAX_MESSAGING_EVENT_LINE_BYTES,
             )
             _WHATSAPP_RUNTIME["process"] = process
             await _read_whatsapp_events(process)
