@@ -111,12 +111,12 @@ class MonitoringFeatureTests(unittest.TestCase):
 class TerminalIsolationTests(unittest.TestCase):
     def test_systemd_terminal_runs_in_a_dedicated_transient_scope(self):
         env = {}
-        with patch.object(server.os_compat, "detect_environment", return_value={"init_system": "systemd"}), \\
-             patch.object(server.shutil, "which", side_effect=lambda name: {
-                 "systemd-run": "/usr/bin/systemd-run",
-                 "sh": "/usr/bin/sh",
-             }.get(name)):
-            command, pid_file = server._terminal_launch_command("/bin/bash", env)
+        with patch.object(server.os_compat, "detect_environment", return_value={"init_system": "systemd"}):
+            with patch.object(server.shutil, "which", side_effect=lambda name: {
+                "systemd-run": "/usr/bin/systemd-run",
+                "sh": "/usr/bin/sh",
+            }.get(name)):
+                command, pid_file = server._terminal_launch_command("/bin/bash", env)
         try:
             self.assertIsNotNone(pid_file)
             self.assertEqual(command[0], "/usr/bin/systemd-run")
@@ -131,13 +131,12 @@ class TerminalIsolationTests(unittest.TestCase):
 
     def test_non_systemd_terminal_keeps_native_shell_launch(self):
         env = {}
-        with patch.object(server.os_compat, "detect_environment", return_value={"init_system": "openrc"}), \\
-             patch.object(server.shutil, "which", return_value=None):
-            command, pid_file = server._terminal_launch_command("/bin/bash", env)
+        with patch.object(server.os_compat, "detect_environment", return_value={"init_system": "openrc"}):
+            with patch.object(server.shutil, "which", return_value=None):
+                command, pid_file = server._terminal_launch_command("/bin/bash", env)
         self.assertEqual(command, ["/bin/bash", "-i"])
         self.assertIsNone(pid_file)
         self.assertNotIn("NEXTHIRA_TERMINAL_PID_FILE", env)
-
 
 class AppUpdateFeatureTests(unittest.TestCase):
     def test_installed_build_metadata(self):
