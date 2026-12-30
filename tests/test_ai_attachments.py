@@ -2,11 +2,10 @@ import base64
 import io
 import time
 import unittest
+import zipfile
 from unittest.mock import patch
 
 from fastapi import HTTPException
-from docx import Document
-from openpyxl import Workbook
 
 from nexthira_home import ai_assistant
 
@@ -37,21 +36,42 @@ class AIAgentAttachmentTests(unittest.TestCase):
         self.assertNotIn("agent_user_text", ai_assistant._provider_request.__code__.co_varnames)
 
     def test_docx_and_xlsx_files_are_extracted(self):
-        document = Document()
-        document.add_paragraph("Deployment notes for NexthiraHome.")
         docx_buffer = io.BytesIO()
-        document.save(docx_buffer)
+        with zipfile.ZipFile(docx_buffer, "w") as archive:
+            archive.writestr("word/document.xml", (
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+                '<w:body><w:p><w:r><w:t>Deployment notes for NexthiraHome.</w:t></w:r></w:p></w:body></w:document>'
+            ))
         docx_attachment = ai_assistant.prepare_agent_attachment(
             "deployment.docx", self.encoded(docx_buffer.getvalue())
         )
-        self.assertEqual(docx_attachment["kind"], "document")
-        workbook = Workbook()
-        sheet = workbook.active
-        sheet.title = "Servers"
-        sheet.append(["Host", "OS"])
-        sheet.append(["nethira1", "Debian"])
+        resolved_docx = ai_assistant._resolve_agent_attachments([docx_attachment])
+        self.assertIn("Deployment notes for NexthiraHome.", resolved_docx[0][1]["text"])
+
         xlsx_buffer = io.BytesIO()
-        workbook.save(xlsx_buffer)
+        with zipfile.ZipFile(xlsx_buffer, "w") as archive:
+            archive.writestr("xl/workbook.xml", (
+                '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                '<sheets><sheet name="Servers" sheetId="1" r:id="rId1"/></sheets></workbook>'
+            ))
+            archive.writestr("xl/_rels/workbook.xml.rels", (
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId1" Target="worksheets/sheet1.xml" '
+                'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"/>'
+                '</Relationships>'
+            ))
+            archive.writestr("xl/sharedStrings.xml", (
+                '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                '<si><t>Host</t></si><si><t>OS</t></si><si><t>nethira1</t></si><si><t>Debian</t></si>'
+                '</sst>'
+            ))
+            archive.writestr("xl/worksheets/sheet1.xml", (
+                '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                '<sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>'
+                '<row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2" t="s"><v>3</v></c></row>'
+                '</sheetData></worksheet>'
+            ))
         xlsx_attachment = ai_assistant.prepare_agent_attachment(
             "inventory.xlsx", self.encoded(xlsx_buffer.getvalue())
         )
