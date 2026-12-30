@@ -53,23 +53,46 @@ class AIAgentShellExecutionTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         prepare.assert_not_called()
 
-    def test_shell_request_requires_explicit_run_intent_in_current_user_message(self):
-        self.assertTrue(ai_assistant._explicit_agent_write_request(
-            [{"role": "user", "content": "Deploy this repository into /opt/apps/demo."}],
-            "prepare_shell_execution",
-        ))
-        self.assertTrue(ai_assistant._explicit_agent_write_request(
-            [{"role": "user", "content": "Tolong jalankan npm install di /opt/apps/demo."}],
-            "prepare_shell_execution",
-        ))
-        self.assertFalse(ai_assistant._explicit_agent_write_request(
-            [{"role": "user", "content": "How do I deploy a repository?"}],
-            "prepare_shell_execution",
-        ))
-        self.assertFalse(ai_assistant._explicit_agent_write_request(
-            [{"role": "user", "content": "Jangan jalankan command apa pun."}],
-            "prepare_shell_execution",
-        ))
+    def test_shell_request_requires_an_action_but_not_a_magic_target_phrase(self):
+        for message in (
+            "Deploy this repository into /opt/apps/demo.",
+            "Tolong jalankan npm install di /opt/apps/demo.",
+            "Deploy.",
+            "Run this script on the host.",
+            "Could you deploy this project?",
+            "Please execute the attached ZIP deployment.",
+            "Gas.",
+            "Lanjutkan.",
+            "Do it.",
+        ):
+            with self.subTest(message=message):
+                self.assertTrue(ai_assistant._explicit_agent_write_request(
+                    [{"role": "user", "content": message}],
+                    "prepare_shell_execution",
+                ))
+
+    def test_agent_prompt_requires_safe_non_destructive_deployment(self):
+        self.assertIn("never use blanket rm -rf", ai_assistant.SYSTEM_PROMPT)
+        self.assertIn("Do not run OS-wide upgrade", ai_assistant.SYSTEM_PROMPT)
+        self.assertIn("Never ask the user to repeat a magic phrase", ai_assistant.SYSTEM_PROMPT)
+        self.assertIn("do not provide a long manual paste-and-run script", ai_assistant.SYSTEM_PROMPT)
+
+    def test_shell_request_questions_and_negative_requests_do_not_authorize_execution(self):
+        for message in (
+            "How do I deploy a repository?",
+            "Should I deploy this project?",
+            "Apakah perlu deploy aplikasi ini?",
+            "Jangan jalankan command apa pun.",
+            "I am thinking about deploying this later.",
+            "I am planning to deploy this later.",
+            "What happens if I deploy this?",
+            "Do you know how to deploy this?",
+        ):
+            with self.subTest(message=message):
+                self.assertFalse(ai_assistant._explicit_agent_write_request(
+                    [{"role": "user", "content": message}],
+                    "prepare_shell_execution",
+                ))
 
     def test_prepare_shell_execution_validates_command_directory_and_timeout(self):
         with tempfile.TemporaryDirectory() as temporary:
