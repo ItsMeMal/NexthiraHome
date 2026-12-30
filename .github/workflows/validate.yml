@@ -95,9 +95,9 @@ jobs:
             if (!ai.includes(route)) throw new Error("AI Agent file attachment route " + route + " is missing");
           }
           if (!ai.includes('MAX_AGENT_FILE_BYTES = 8 * 1024 * 1024') || !ai.includes('MAX_AGENT_ATTACHMENT_TTL = 30 * 60')) throw new Error("AI Agent file size or temporary storage limits are missing");
-          const messaging = fs.readFileSync("nexthira_home/messaging.py", "utf8");
+          const gatewayMessaging = fs.readFileSync("nexthira_home/messaging.py", "utf8");
           for (const helper of ["_prepare_gateway_attachment", "_telegram_media_info", "_download_telegram_file", "MAX_MESSAGING_EVENT_LINE_BYTES"]) {
-            if (!messaging.includes(helper)) throw new Error("AI Messaging Gateway attachment support " + helper + " is missing");
+            if (!gatewayMessaging.includes(helper)) throw new Error("AI Messaging Gateway attachment support " + helper + " is missing");
           }
           const whatsappBridge = fs.readFileSync("nexthira_home/whatsapp/bridge.mjs", "utf8");
           if (!whatsappBridge.includes("downloadMediaMessage") || !whatsappBridge.includes("MAX_MEDIA_BYTES")) throw new Error("WhatsApp media download support is missing");
