@@ -95,6 +95,16 @@ jobs:
             if (!ai.includes(route)) throw new Error("AI Agent file attachment route " + route + " is missing");
           }
           if (!ai.includes('MAX_AGENT_FILE_BYTES = 8 * 1024 * 1024') || !ai.includes('MAX_AGENT_ATTACHMENT_TTL = 30 * 60')) throw new Error("AI Agent file size or temporary storage limits are missing");
+          const messaging = fs.readFileSync("nexthira_home/messaging.py", "utf8");
+          for (const helper of ["_prepare_gateway_attachment", "_telegram_media_info", "_download_telegram_file", "MAX_MESSAGING_EVENT_LINE_BYTES"]) {
+            if (!messaging.includes(helper)) throw new Error("AI Messaging Gateway attachment support " + helper + " is missing");
+          }
+          const whatsappBridge = fs.readFileSync("nexthira_home/whatsapp/bridge.mjs", "utf8");
+          if (!whatsappBridge.includes("downloadMediaMessage") || !whatsappBridge.includes("MAX_MEDIA_BYTES")) throw new Error("WhatsApp media download support is missing");
+          const gatewayTests = fs.readFileSync("tests/test_messaging.py", "utf8");
+          for (const test of ["test_telegram_document_is_forwarded_to_the_agent", "test_unpaired_telegram_media_is_not_downloaded", "test_whatsapp_media_event_is_converted_into_an_agent_attachment", "test_agent_reply_passes_gateway_attachments_through_shared_validation"]) {
+            if (!gatewayTests.includes(test)) throw new Error("Messaging attachment test " + test + " is missing");
+          }
           const fileTests = fs.readFileSync("tests/test_ai_attachments.py", "utf8");
           const fileUITests = fs.readFileSync("tests/test_ai_attachment_ui.py", "utf8");
           if (!fileTests.includes("test_documents_are_extracted_and_attached_to_user_context") || !fileTests.includes("test_private_key_and_env_files_are_rejected")) throw new Error("AI Agent file safety tests are missing");
