@@ -4,6 +4,8 @@ import json
 import os
 import platform
 import re
+import secrets
+import shlex
 import shutil
 import socket
 import subprocess
@@ -285,6 +287,73 @@ APP_CATALOG: dict[str, dict[str, Any]] = {
         "storage_note": "Proxy host definitions, certificates, and account data",
         "security_note": "Default host mappings use 18080/18443 to avoid taking over ports 80/443. Change router forwarding accordingly before publishing services.",
     },
+
+    "homebox": {
+        "name": "Homebox",
+        "description": "Keep track of household items, assets, purchases, and maintenance.",
+        "category": "Utilities",
+        "icon": "📦",
+        "image": "ghcr.io/sysadminsmedia/homebox:latest",
+        "architectures": ["amd64", "arm64"],
+        "resource_level": "light",
+        "default_port": 7745,
+        "ports": [{"container": 7745, "protocol": "tcp", "host": 7745, "primary": True, "label": "Web UI"}],
+        "mounts": [{"folder": "data", "container": "/data"}],
+        "environment": ["HBOX_OPTIONS_ALLOW_ANALYTICS=false", "TZ=Asia/Jakarta"],
+        "generated_environment": ["HBOX_AUTH_API_KEY_PEPPER"],
+        "media_mount": False,
+        "storage_note": "Homebox inventory and account database",
+        "security_note": "NexthiraHome generates a unique API key pepper during installation. Keep the environment variables private.",
+    },
+    "ntfy": {
+        "name": "ntfy",
+        "description": "Self-hosted push notifications with HTTP publish and subscribe APIs.",
+        "category": "Monitoring",
+        "icon": "🔔",
+        "image": "binwiederhier/ntfy:latest",
+        "architectures": ["amd64", "arm64", "arm/v7", "arm/v6"],
+        "resource_level": "light",
+        "default_port": 8088,
+        "ports": [{"container": 80, "protocol": "tcp", "host": 8088, "primary": True, "label": "Web UI / API"}],
+        "mounts": [{"folder": "cache", "container": "/var/cache/ntfy"}],
+        "environment": ["TZ=Asia/Jakarta"],
+        "command": ["serve", "--cache-file", "/var/cache/ntfy/cache.db"],
+        "media_mount": False,
+        "storage_note": "Persistent notification cache",
+        "security_note": "Configure access control and authentication before exposing the server beyond a trusted network.",
+    },
+    "memos": {
+        "name": "Memos",
+        "description": "A lightweight self-hosted note and knowledge manager.",
+        "category": "Productivity",
+        "icon": "📝",
+        "image": "neosmemo/memos:stable",
+        "architectures": ["amd64", "arm64", "arm/v7"],
+        "resource_level": "light",
+        "default_port": 5230,
+        "ports": [{"container": 5230, "protocol": "tcp", "host": 5230, "primary": True, "label": "Web UI"}],
+        "mounts": [{"folder": "data", "container": "/var/opt/memos"}],
+        "environment": ["MEMOS_UID=1000", "MEMOS_GID=1000"],
+        "media_mount": False,
+        "storage_note": "SQLite database and local assets",
+        "security_note": "A fresh instance starts with private access. Review its access policy before sharing it with other users.",
+    },
+    "pairdrop": {
+        "name": "PairDrop",
+        "description": "Send files and text between devices on the same network from a browser.",
+        "category": "Files",
+        "icon": "📲",
+        "image": "lscr.io/linuxserver/pairdrop:latest",
+        "architectures": ["amd64", "arm64"],
+        "resource_level": "light",
+        "default_port": 3002,
+        "ports": [{"container": 3000, "protocol": "tcp", "host": 3002, "primary": True, "label": "Web UI"}],
+        "mounts": [],
+        "environment": ["PUID=1000", "PGID=1000", "TZ=Asia/Jakarta", "RATE_LIMIT=false", "WS_FALLBACK=false"],
+        "media_mount": False,
+        "storage_note": "Stateless application; no persistent data directory is required",
+        "security_note": "Use HTTPS behind a reverse proxy when making PairDrop available outside your LAN.",
+    },
 }
 
 
@@ -292,6 +361,7 @@ APP_CATALOG: dict[str, dict[str, Any]] = {
 _CUSTOM_APP_ID_RE = re.compile(r"^custom-[a-z0-9][a-z0-9-]{0,47}$")
 _CUSTOM_IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$")
 _CUSTOM_ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_CUSTOM_COMMAND_MAX_CHARS = 2048
 _CUSTOM_VOLUME_FOLDER_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
 
 
@@ -433,6 +503,22 @@ def _parse_custom_environment(raw: Any) -> list[str]:
     return environment
 
 
+
+def _parse_custom_command(raw: Any) -> list[str]:
+    value = str(raw or "").strip()
+    if not value:
+        return []
+    if len(value) > _CUSTOM_COMMAND_MAX_CHARS:
+        raise HTTPException(400, "Custom command is too long.")
+    try:
+        parts = shlex.split(value, posix=True)
+    except ValueError as exc:
+        raise HTTPException(400, f"Invalid custom command syntax: {exc}") from exc
+    if not parts or len(parts) > 64 or any(len(part) > 512 for part in parts):
+        raise HTTPException(400, "Custom command must contain 1–64 arguments, each no longer than 512 characters.")
+    return parts
+
+
 def create_custom_app(body: dict[str, Any]) -> dict[str, Any]:
     name = str(body.get("name") or "").strip()
     image = str(body.get("image") or "").strip()
@@ -457,6 +543,7 @@ def create_custom_app(body: dict[str, Any]) -> dict[str, Any]:
         used_ports.add(key)
     mounts = _parse_custom_mounts(body.get("volumes"))
     environment = _parse_custom_environment(body.get("environment"))
+    custom_command = _parse_custom_command(body.get("command"))
     apps = load_custom_apps()
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:42] or "app"
     app_id = f"custom-{slug}"
@@ -474,6 +561,7 @@ def create_custom_app(body: dict[str, Any]) -> dict[str, Any]:
         "ports": ports,
         "mounts": mounts,
         "environment": environment,
+        "command": custom_command,
         "media_mount": False,
         "storage_note": "Persistent folders are kept under NexthiraHome application storage.",
         "security_note": "Only use trusted container images. Environment values are stored in a root-only registry and Docker container configuration.",
@@ -698,7 +786,10 @@ def install_command(app_id: str, host_port: int, app_dir: Path, media_path: Path
         args.extend(["--user", str(app["user"])])
     for item in app["environment"]:
         args.extend(["--env", item])
+    for key in app.get("generated_environment", []):
+        args.extend(["--env", f"{key}={secrets.token_urlsafe(48)}"])
     args.append(app["image"])
+    args.extend(app.get("command") or [])
     return args
 
 
