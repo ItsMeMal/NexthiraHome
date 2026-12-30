@@ -116,10 +116,10 @@ class MessagingTests(unittest.TestCase):
             }
         }
         attachment = {"id": "attachment-reference-123456", "name": "notes.txt"}
-        with patch.object(messaging, "_is_allowed", return_value=True), \\
-             patch.object(messaging, "_read_config", return_value={"telegram_token": "bot-token"}), \\
-             patch.object(messaging, "_download_telegram_file", return_value=b"notes") as download, \\
-             patch.object(messaging, "_prepare_gateway_attachment", return_value=attachment) as prepare, \\
+        with patch.object(messaging, "_is_allowed", return_value=True), \
+             patch.object(messaging, "_read_config", return_value={"telegram_token": "bot-token"}), \
+             patch.object(messaging, "_download_telegram_file", return_value=b"notes") as download, \
+             patch.object(messaging, "_prepare_gateway_attachment", return_value=attachment) as prepare, \
              patch.object(messaging, "_handle_incoming", new_callable=AsyncMock) as incoming:
             asyncio.run(messaging._handle_telegram_update(update))
         download.assert_called_once_with("bot-token", "telegram-file")
@@ -136,8 +136,8 @@ class MessagingTests(unittest.TestCase):
                 "photo": [{"file_id": "private-photo", "file_size": 50}],
             }
         }
-        with patch.object(messaging, "_is_allowed", return_value=False), \\
-             patch.object(messaging, "_download_telegram_file") as download, \\
+        with patch.object(messaging, "_is_allowed", return_value=False), \
+             patch.object(messaging, "_download_telegram_file") as download, \
              patch.object(messaging, "_handle_incoming", new_callable=AsyncMock) as incoming:
             asyncio.run(messaging._handle_telegram_update(update))
         download.assert_not_called()
@@ -164,8 +164,8 @@ class MessagingTests(unittest.TestCase):
             stdout = FakeStdout()
 
         descriptor = {"id": "wa-attachment-reference-123", "name": "notes.txt"}
-        with patch.object(messaging, "_is_allowed", return_value=True), \\
-             patch.object(ai_assistant, "prepare_agent_attachment", return_value=descriptor) as prepare, \\
+        with patch.object(messaging, "_is_allowed", return_value=True), \
+             patch.object(ai_assistant, "prepare_agent_attachment", return_value=descriptor) as prepare, \
              patch.object(messaging, "_handle_incoming", new_callable=AsyncMock) as incoming:
             asyncio.run(messaging._read_whatsapp_events(FakeProcess()))
         prepare.assert_called_once_with("notes.txt", encoded)
