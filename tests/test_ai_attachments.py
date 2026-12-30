@@ -139,7 +139,7 @@ class AIAgentAttachmentTests(unittest.TestCase):
         self.assertGreater(attachment["size"], 8 * 1024 * 1024)
 
     def test_images_larger_than_six_megabytes_are_accepted(self):
-        image = b"\\x89PNG\\r\\n\\x1a\\n" + b"x" * (6 * 1024 * 1024 + 100)
+        image = b"\x89PNG\r\n\x1a\n" + b"x" * (6 * 1024 * 1024 + 100)
         attachment = ai_assistant.prepare_agent_attachment("large.png", self.encoded(image))
         self.assertGreater(attachment["size"], 6 * 1024 * 1024)
 
