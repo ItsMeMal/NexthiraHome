@@ -170,7 +170,7 @@ APP_CATALOG: dict[str, dict[str, Any]] = {
         "description": "Personal music server for streaming your own music library across devices.",
         "category": "Media",
         "icon": "🎵",
-        "image": "deluan/navidrome:latest",
+        "image": "navidrome/navidrome:latest",
         "architectures": ["amd64", "arm64", "arm/v7", "arm/v6"],
         "resource_level": "light",
         "default_port": 4533,
@@ -397,7 +397,8 @@ def _parse_custom_mounts(raw: Any) -> list[dict[str, str]]:
         target_path = Path(target)
         if not separator or not _CUSTOM_VOLUME_FOLDER_RE.fullmatch(folder):
             raise HTTPException(400, f"Invalid volume mapping '{value}'. Use folder:/container/path.")
-        if not target.startswith("/") or ".." in target_path.parts or not target_path.parts:
+        if (not target.startswith("/") or target_path == Path("/") or ".." in target_path.parts
+                or ":" in target or "\x00" in target or "\\" in target):
             raise HTTPException(400, f"Invalid container path in volume mapping '{value}'.")
         if folder in folders:
             raise HTTPException(400, f"Duplicate persistent folder '{folder}'.")
@@ -819,7 +820,7 @@ def installed_apps() -> list[dict[str, Any]]:
             "id": app_id,
             "name": app["name"],
             "container": container_name,
-            "image": (info.get("Config") or {}).get("Image", APP_CATALOG[app_id]["image"]),
+            "image": (info.get("Config") or {}).get("Image") or app["image"],
             "state": state.get("Status", "unknown"),
             "status": state.get("Error") or state.get("Status", "unknown"),
             "ports": ports,
