@@ -705,6 +705,31 @@ def _extract_agent_document(name: str, raw: bytes) -> tuple[str, str]:
     raise HTTPException(415, "Unsupported file type. Use PDF, DOCX, XLSX, PPTX, text/source files, or PNG/JPG/WebP images.")
 
 
+
+def _redact_agent_document_text(value: str) -> str:
+    text = str(value or "")
+    text = re.sub(
+        r"(?im)^(\s*[\"']?(?:password|passwd|token|api[_-]?key|secret|private[_-]?key|client[_-]?secret|access[_-]?key|authorization)[\"']?\s*[:=]\s*).+$",
+        r"\1[REDACTED]",
+        text,
+    )
+    text = re.sub(
+        r"(?i)([\"'](?:password|passwd|token|api[_-]?key|secret|private[_-]?key|client[_-]?secret|access[_-]?key|authorization)[\"']\s*:\s*[\"']).*?([\"'])",
+        r"\1[REDACTED]\2",
+        text,
+    )
+    text = re.sub(
+        r"(?is)-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----",
+        "[REDACTED PRIVATE KEY]",
+        text,
+    )
+    text = re.sub(r"(?i)(https?://)[^/@\s:]+:[^/@\s]+@", r"\1[REDACTED]@", text)
+    text = re.sub(r"\b\d{5,15}:[A-Za-z0-9_-]{20,}\b", "[REDACTED_TELEGRAM_TOKEN]", text)
+    text = re.sub(r"\bsk-[A-Za-z0-9_-]{16,}\b", "[REDACTED_API_KEY]", text)
+    text = re.sub(r"\bAKIA[0-9A-Z]{16}\b", "[REDACTED_AWS_ACCESS_KEY]", text)
+    return text
+
+
 def prepare_agent_attachment(name: str, encoded_data: str) -> dict[str, Any]:
     filename = str(name or "").strip()
     if (
@@ -742,6 +767,7 @@ def prepare_agent_attachment(name: str, encoded_data: str) -> dict[str, Any]:
         }
     else:
         extracted, media_type = _extract_agent_document(filename, raw)
+        extracted = _redact_agent_document_text(extracted)
         if not extracted.strip():
             raise HTTPException(415, "No readable text was found in this file. Scanned PDFs need OCR before they can be analyzed.")
         truncated = len(extracted) > MAX_AGENT_FILE_TEXT_CHARS
