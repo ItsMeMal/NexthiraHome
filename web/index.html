@@ -1203,6 +1203,7 @@
           </div>
           <div class="flex items-center gap-2">
             <span id="app-runtime-badge" class="pill pill-muted">Mengecek...</span>
+            <button type="button" id="app-add-custom" class="btn btn-sm btn-primary"><svg class="icon !w-4 !h-4"><use href="#i-plus"/></svg>Tambah custom app</button>
             <button type="button" id="app-store-refresh" class="btn btn-sm"><svg class="icon !w-4 !h-4"><use href="#i-refresh"/></svg>Segarkan</button>
           </div>
         </div>
@@ -2391,6 +2392,34 @@
       <div class="flex justify-end gap-2 pt-1">
         <button type="button" id="app-install-cancel" class="btn">Batal</button>
         <button id="app-install-submit" type="submit" class="btn btn-primary">Pasang sekarang</button>
+      </div>
+    </form>
+  </div>
+
+
+  <div id="app-custom-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4" style="background: var(--overlay); backdrop-filter: blur(8px);" role="dialog" aria-modal="true" aria-labelledby="app-custom-title">
+    <form id="app-custom-form" class="card w-full max-w-[720px] max-h-[90vh] overflow-y-auto p-6 space-y-4 pop-in" style="background: var(--surface-solid); box-shadow: var(--shadow-md), var(--rim);">
+      <div class="flex items-center justify-between gap-3">
+        <div><h2 id="app-custom-title" class="font-bold text-[17px]">Tambah custom app</h2><p class="text-[12px] mt-1" style="color:var(--text-3);">Daftarkan image Docker sendiri ke katalog NexthiraHome.</p></div>
+        <button type="button" id="app-custom-close" class="btn btn-sm !p-2" aria-label="Tutup"><svg class="icon !w-4 !h-4"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <label class="lbl">Nama aplikasi<input id="app-custom-name" class="inp" maxlength="80" placeholder="Mis. Homebox" required /></label>
+        <label class="lbl">Docker image<input id="app-custom-image" class="inp font-mono" maxlength="255" placeholder="ghcr.io/vendor/app:latest" pattern="[A-Za-z0-9][A-Za-z0-9._:/@-]{0,254}" required /></label>
+        <label class="lbl">Kategori<input id="app-custom-category" class="inp" maxlength="32" value="Custom" placeholder="Utilities" /></label>
+        <label class="lbl">Ikon / emoji<input id="app-custom-icon" class="inp" maxlength="12" value="📦" /></label>
+        <label class="lbl">Port host (web UI)<input id="app-custom-host-port" class="inp font-mono" type="number" min="1024" max="65535" value="18080" required /></label>
+        <label class="lbl">Port container<input id="app-custom-container-port" class="inp font-mono" type="number" min="1" max="65535" value="80" required /></label>
+      </div>
+      <label class="lbl">Deskripsi<input id="app-custom-description" class="inp" maxlength="240" placeholder="Fungsi aplikasi ini..." /></label>
+      <label class="lbl">Port tambahan <span class="font-normal" style="color:var(--text-3);">(satu per baris: host:container/tcp atau /udp)</span><textarea id="app-custom-ports" class="inp font-mono min-h-[76px]" rows="2" placeholder="18081:9000/tcp&#10;18082:9001/udp"></textarea></label>
+      <label class="lbl">Persistent volume <span class="font-normal" style="color:var(--text-3);">(satu per baris: folder:/path/container)</span><textarea id="app-custom-volumes" class="inp font-mono min-h-[76px]" rows="2" placeholder="data:/data&#10;config:/config">data:/data</textarea></label>
+      <label class="lbl">Environment variables <span class="font-normal" style="color:var(--text-3);">(satu KEY=value per baris)</span><textarea id="app-custom-environment" class="inp font-mono min-h-[76px]" rows="2" placeholder="TZ=Asia/Jakarta&#10;PUID=1000"></textarea></label>
+      <label class="lbl">Container command / arguments <span class="font-normal" style="color:var(--text-3);">(opsional, dijalankan langsung setelah image tanpa shell)</span><textarea id="app-custom-command" class="inp font-mono min-h-[76px]" rows="2" maxlength="2048" placeholder='serve --config "/etc/app/config.yml"'></textarea></label>
+      <p class="text-[11.5px] leading-relaxed" style="color:var(--text-3);">Custom app berjalan sebagai satu container Docker. Data disimpan di direktori aplikasi NexthiraHome. Command tidak lewat shell. Environment variable disimpan sebagai teks biasa dengan izin file 0600 dan juga tersimpan di metadata Docker; gunakan image tepercaya.</p>
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" id="app-custom-cancel" class="btn">Batal</button>
+        <button id="app-custom-submit" type="submit" class="btn btn-primary">Tambahkan ke katalog</button>
       </div>
     </form>
   </div>
