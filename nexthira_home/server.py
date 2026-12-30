@@ -740,7 +740,7 @@ def _terminal_launch_command(shell: str, env: dict[str, str]) -> tuple[list[str]
         "--",
         wrapper_shell,
         "-c",
-        'printf "%s\\n" "$$" > "$NEXTHIRA_TERMINAL_PID_FILE"; exec "$@"',
+        'printf "%s\n" "$$" > "$NEXTHIRA_TERMINAL_PID_FILE"; exec "$@"',
         "nexthira-terminal",
         shell,
         "-i",
@@ -833,7 +833,7 @@ async def terminal(websocket: WebSocket):
                     cols = max(40, min(int(payload.get("cols", 100)), 240))
                     fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
                 elif payload.get("type") == "interrupt":
-                    os.write(master, b"\\x03")
+                    os.write(master, b"\x03")
             except asyncio.TimeoutError:
                 continue
             except WebSocketDisconnect:
@@ -841,7 +841,7 @@ async def terminal(websocket: WebSocket):
             except (json.JSONDecodeError, ValueError, OSError):
                 continue
         try:
-            await websocket.send_text("\\r\\n[terminal session ended]\\r\\n")
+            await websocket.send_text("\r\n[terminal session ended]\r\n")
         except Exception:
             pass
         if process.poll() is None:
