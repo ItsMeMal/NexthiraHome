@@ -740,7 +740,7 @@ def _terminal_launch_command(shell: str, env: dict[str, str]) -> tuple[list[str]
         "--",
         wrapper_shell,
         "-c",
-        'printf "%s\n" "$$" > "$NEXTHIRA_TERMINAL_PID_FILE"; exec "$@"',
+        r'printf "%s\n" "$$" > "$NEXTHIRA_TERMINAL_PID_FILE"; exec "$@"',
         "nexthira-terminal",
         shell,
         "-i",
