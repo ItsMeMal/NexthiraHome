@@ -96,6 +96,22 @@ class AIAgentAttachmentTests(unittest.TestCase):
         self.assertTrue(parts[1]["image_url"]["url"].startswith("data:image/png;base64,"))
         self.assertEqual(messages[0]["agent_user_text"], "Describe this diagram.")
 
+
+    def test_common_secrets_are_redacted_from_uploaded_documents(self):
+        content = (
+            'API_KEY=sk-abcdefghijklmnop\n'
+            '"password": "database-secret"\n'
+            'token: 123456789:abcdefghijklmnopqrstuvwxyz012345\n'
+            'url: https://deploy:supersecret@example.internal\n'
+            '-----BEGIN PRIVATE KEY-----\nprivate-key-material\n-----END PRIVATE KEY-----\n'
+        )
+        attachment = ai_assistant.prepare_agent_attachment("app-config.yaml", self.encoded(content.encode()))
+        stored = ai_assistant._resolve_agent_attachments([attachment])[0][1]["text"]
+        for secret in ("sk-abcdefghijklmnop", "database-secret", "abcdefghijklmnopqrstuvwxyz012345",
+                       "deploy:supersecret", "private-key-material"):
+            self.assertNotIn(secret, stored)
+        self.assertIn("[REDACTED]", stored)
+
     def test_private_key_and_env_files_are_rejected(self):
         for name in (".env", ".env.production", "server.pem", "id_rsa", "credentials.json"):
             with self.subTest(name=name), self.assertRaises(HTTPException):
