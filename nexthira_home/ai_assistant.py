@@ -607,6 +607,8 @@ def _explicit_agent_write_request(messages: list[dict[str, Any]], tool_name: str
         has_skill = re.search(r"\bskills?\b", text)
         return bool(has_action and has_skill)
     if tool_name == "prepare_shell_execution":
+        if re.match(r"^(?:how\b|bagaimana\b|gimana\b|cara\b|apa\b|why\b|kenapa\b)", text):
+            return False
         has_action = re.search(
             r"\b(?:run|execute|deploy|install|update|build|restart|start|stop|jalankan|eksekusi|pasang|instal|perbarui|bangun|mulai|hentikan)\b",
             text,
