@@ -71,6 +71,12 @@ class AIAgentShellExecutionTests(unittest.TestCase):
                     "prepare_shell_execution",
                 ))
 
+    def test_agent_prompt_requires_safe_non_destructive_deployment(self):
+        self.assertIn("never use blanket rm -rf", ai_assistant.SYSTEM_PROMPT)
+        self.assertIn("Do not run OS-wide upgrade", ai_assistant.SYSTEM_PROMPT)
+        self.assertIn("Never ask the user to repeat a magic phrase", ai_assistant.SYSTEM_PROMPT)
+        self.assertIn("do not provide a long manual paste-and-run script", ai_assistant.SYSTEM_PROMPT)
+
     def test_shell_request_questions_and_negative_requests_do_not_authorize_execution(self):
         for message in (
             "How do I deploy a repository?",
